@@ -21,6 +21,9 @@ def _load_dotenv(path):
 _load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env'))
 
 PORT = int(os.environ.get('PORT', '8795'))
+HOST = os.environ.get('HOST', '')
+# Explicit WASM MIME type even on Windows systems with an incomplete MIME registry.
+http.server.SimpleHTTPRequestHandler.extensions_map['.wasm'] = 'application/wasm'
 # The bare site root (/ and /index.html) serves the data-chooser launcher by default, so
 # visiting "/" lands on the chooser. Set OPENMW_LAUNCHER=0 (in env or play/.env) to disable
 # and drop straight into the game instead.
@@ -160,4 +163,4 @@ class H(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 socketserver.TCPServer.allow_reuse_address = True
-socketserver.ThreadingTCPServer(('', PORT), H).serve_forever()
+socketserver.ThreadingTCPServer((HOST, PORT), H).serve_forever()
