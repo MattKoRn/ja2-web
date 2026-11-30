@@ -556,6 +556,10 @@ void EndAIGuysTurn(SOLDIERTYPE& s)
 		InvalidateWorldRedundency();
 	}
 
+	// Let the current automated merc finish before yielding to manual play.
+	const bool returnToManual = WebPlayerControlledByAI(&s) &&
+		!(s.uiStatusFlags & SOLDIER_PCUNDERAICONTROL) &&
+		!WebAutoPlay() && !INTERRUPT_QUEUED;
 	// End this NPC's control, move to next dude
 	EndRadioLocator(&s);
 	s.uiStatusFlags   &= ~SOLDIER_UNDERAICONTROL;
@@ -564,6 +568,13 @@ void EndAIGuysTurn(SOLDIERTYPE& s)
 	s.bBypassToGreen   = FALSE;
 
 	SLOGD("Ending control for {}", s.ubID);
+
+	if (returnToManual)
+	{
+		// Do not refresh APs: the player resumes the same turn.
+		StartPlayerTeamTurn(FALSE, FALSE);
+		return;
+	}
 
 	// Find the next AI guy
 	if (SOLDIERTYPE* const s = RemoveFirstAIListEntry())

@@ -5432,13 +5432,22 @@ UINT8 SoldierTakeDamage(SOLDIERTYPE* const pSoldier, INT16 sLifeDeduct, INT16 sB
 	UINT8 ubBlood;
 
 
-	// Permille modifiers are bounded to keep damage in the original engine range.
+	// Round permille modifiers to nearest; a firepower bonus must never
+	// reduce an existing high-damage attack.
 	if (sLifeDeduct > 0 && attacker && !pSoldier->bNeutral && attacker->bSide != pSoldier->bSide)
 	{
-		if (attacker->bTeam == OUR_TEAM && WebUpgradeEffect(0) > 0)
-			sLifeDeduct = static_cast<INT16>(std::min(100, int(sLifeDeduct) * (1000 + WebUpgradeEffect(0)) / 1000));
+		if (attacker->bTeam == OUR_TEAM)
+		{
+			const int bonus = WebUpgradeEffect(0);
+			if (bonus > 0 && sLifeDeduct < 100)
+				sLifeDeduct = static_cast<INT16>(std::min(100, (int(sLifeDeduct) * (1000 + bonus) + 500) / 1000));
+		}
 		if (pSoldier->bTeam == OUR_TEAM)
-			sLifeDeduct = static_cast<INT16>(std::max(1, int(sLifeDeduct) * (1000 - WebUpgradeEffect(1)) / 1000));
+		{
+			const int resistance = WebUpgradeEffect(1);
+			if (resistance > 0)
+				sLifeDeduct = static_cast<INT16>(std::max(1, (int(sLifeDeduct) * (1000 - resistance) + 500) / 1000));
+		}
 	}
 	pSoldier->ubLastDamageReason = ubReason;
 

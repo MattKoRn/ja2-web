@@ -187,8 +187,21 @@ static void EndInterrupt(BOOLEAN fMarkInterruptOccurred);
 // The existing AI list owns sequencing and EndAIGuysTurn owns turn completion.
 void WebAutoPlayTick()
 {
-	if (guiCurrentScreen != GAME_SCREEN || !(gTacticalStatus.uiFlags & INCOMBAT)) return;
-	if (WebAutoCamera() && gTacticalStatus.ubCurrentTeam == OUR_TEAM)
+	// Do not fight manual scrolling when the tracked merc is stationary.
+	static SOLDIERTYPE* previousTarget = nullptr;
+	static INT16 previousGrid = NOWHERE;
+	if (guiCurrentScreen != GAME_SCREEN || !(gTacticalStatus.uiFlags & INCOMBAT))
+	{
+		previousTarget = nullptr;
+		previousGrid = NOWHERE;
+		return;
+	}
+	if (!WebAutoCamera())
+	{
+		previousTarget = nullptr;
+		previousGrid = NOWHERE;
+	}
+	else if (gTacticalStatus.ubCurrentTeam == OUR_TEAM)
 	{
 		SOLDIERTYPE* target = GetSelectedMan();
 		if (target && (!target->bInSector || target->bLife < OKLIFE || target->bTeam != OUR_TEAM)) target = nullptr;
@@ -198,11 +211,20 @@ void WebAutoPlayTick()
 			if (!target) target = s;
 			if (s->uiStatusFlags & SOLDIER_UNDERAICONTROL) { target = s; break; }
 		}
-		if (target) SlideTo(target, FALSE);
+		if (target && (target != previousTarget || target->sGridNo != previousGrid))
+			SlideTo(target, FALSE);
+		previousTarget = target;
+		previousGrid = target ? target->sGridNo : NOWHERE;
+	}
+	else
+	{
+		previousTarget = nullptr;
+		previousGrid = NOWHERE;
 	}
 	if (!WebAutoPlay() || gTacticalStatus.ubCurrentTeam != OUR_TEAM ||
 		gTacticalStatus.ubAttackBusyCount || gTacticalStatus.bBoxingState != NOT_BOXING ||
-		gfInTalkPanel || !DialogueQueueIsEmpty()) return;
+		gTacticalStatus.fAutoBandageMode || gTacticalStatus.fAutoBandagePending ||
+		gTacticalStatus.fEnemySightingOnTheirTurn || gfInTalkPanel || !DialogueQueueIsEmptyAndNobodyIsTalking()) return;
 	FOR_EACH_IN_TEAM(s, OUR_TEAM)
 	{
 		if (s->bInSector && (s->uiStatusFlags & SOLDIER_UNDERAICONTROL)) return;

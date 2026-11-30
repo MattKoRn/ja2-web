@@ -279,7 +279,8 @@
   <section class="up-panel" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
     <header><h2 id="upgrade-title">Campaign Upgrades</h2><button id="upgrade-close" type="button">Close [F8]</button></header>
     <p id="upgrade-summary"></p><p id="upgrade-warning" role="alert"></p>
-    <div class="up-controls"><label><input id="upgrade-auto" type="checkbox"> AI controls my side</label><label><input id="upgrade-camera" type="checkbox"> Friendly auto-camera</label></div>
+    <div class="up-controls"><label><input id="upgrade-auto" type="checkbox"> Auto-combat</label><label><input id="upgrade-camera" type="checkbox"> Friendly auto-camera</label></div>
+    <p>Auto-combat takes over player turns. Switching it off returns control after the current merc finishes, or after an active interrupt.</p>
     <nav id="upgrade-tabs" aria-label="Upgrade tabs"></nav><nav id="upgrade-subtabs" aria-label="Upgrade subtabs"></nav>
     <p id="upgrade-effect"></p><div id="upgrade-list"></div>
     <p>Levels persist across new campaigns. Upgrades drop from hostile kills and time away. Mobility is capped; combat effects are bounded by engine limits.</p>
@@ -290,7 +291,7 @@
   <section class="up-panel" role="dialog" aria-modal="true" aria-labelledby="offline-title">
     <h2 id="offline-title">Offline progress</h2><p>Time away: <strong id="offline-time"></strong></p>
     <h3 id="offline-total"></h3><ul id="offline-list"></ul>
-    <p>Rewards have already been saved to your permanent upgrades.</p><button id="offline-close" type="button">Dismiss and resume</button>
+    <p id="offline-save-status"></p><button id="offline-close" type="button">Dismiss and resume</button>
   </section>
 </div>
 <script>
@@ -322,7 +323,7 @@ function formatAway(ms){
 }
 function freshProgress(now){
   return {levels:upgradeCatalog.map(()=> '0'),lastSeen:now,auto:true,camera:true,
-    offlineRemainder:Math.floor(Math.random()*DROP_MS),pending:null,log:[]};
+    offlineRemainder:Math.floor(Math.random()*DROP_MS),combatRemainder:0,pending:null,log:[]};
 }
 function loadProgress(raw,now){
   const base=freshProgress(now);
@@ -336,6 +337,7 @@ function loadProgress(raw,now){
     });
     if(Number.isSafeInteger(x.lastSeen)&&x.lastSeen>=0)base.lastSeen=Math.min(now,x.lastSeen);
     if(Number.isSafeInteger(x.offlineRemainder)&&x.offlineRemainder>=0&&x.offlineRemainder<DROP_MS)base.offlineRemainder=x.offlineRemainder;
+    if(Number.isFinite(x.combatRemainder)&&x.combatRemainder>=0)base.combatRemainder=Math.min(Number.MAX_SAFE_INTEGER,x.combatRemainder);
     base.auto=x.auto!==false;base.camera=x.camera!==false;
     if(x.pending&&Number.isFinite(x.pending.ms)&&x.pending.ms>=0&&Array.isArray(x.pending.counts)&&x.pending.counts.length===50&&x.pending.counts.every(n=>typeof n==='string'&&/^\d+$/.test(n)))base.pending=x.pending;
     if(Array.isArray(x.log))base.log=x.log.filter(s=>typeof s==='string').slice(-30);
@@ -378,14 +380,20 @@ function distributeDrops(state,count,rng=Math.random){
 function offlineClaim(state,now){
   const elapsed=Math.max(0,now-state.lastSeen);
   state.lastSeen=now;
-  if(elapsed<1000)return null;
   const total=elapsed+state.offlineRemainder;
   const count=Math.floor(total/DROP_MS);
   state.offlineRemainder=total%DROP_MS;
+  // Preserve partial time without a modal for a short, rewardless absence.
+  if(elapsed<1000&&!count)return null;
   const counts=distributeDrops(state,BigInt(count));
   const old=state.pending;
   state.pending={ms:elapsed+(old?old.ms:0),counts:counts.map((n,i)=>(n+(old?BigInt(old.counts[i]):0n)).toString())};
   return counts;
+}
+function combatDropRoll(state,rng=Math.random){
+  const elapsed=Math.max(6000,state.combatRemainder);
+  state.combatRemainder=0;
+  return rng() < -Math.expm1(-elapsed/DROP_MS);
 }
 function weightedEffects(state){
   const groups=Array(10).fill(0n);
@@ -403,10 +411,10 @@ function weightedEffects(state){
 (function(){
   const $=id=>document.getElementById(id);
   let state,ready=false,modal='',storageOK=true,tab='Combat',sub='Firepower';
-  let effects=Array(10).fill(0),combatMS=0,lastTick=performance.now(),lastKill=0;
+  let effects=Array(10).fill(0),lastTick=performance.now(),away=false;
   const labels=['Damage bonus','Damage resistance','Marksmanship','Dexterity','Agility','Strength','Wisdom','Leadership','Medical','Mechanical / explosives'];
   function persist(){
-    try{localStorage.setItem(SAVE_KEY,JSON.stringify(state));}
+    try{localStorage.setItem(SAVE_KEY,JSON.stringify(state));storageOK=true;$('upgrade-warning').textContent='';}
     catch(e){storageOK=false;$('upgrade-warning').textContent='Browser storage is unavailable. Progress cannot be saved.';}
   }
   function refreshEffects(){effects=weightedEffects(state);}
@@ -420,6 +428,7 @@ function weightedEffects(state){
   }
   function show(kind){
     modal=kind;
+    lastTick=performance.now();
     $('upgrades-overlay').hidden=kind!=='upgrades';
     $('offline-overlay').hidden=kind!=='offline';
     $('canvas').blur();
@@ -459,6 +468,8 @@ function weightedEffects(state){
     $('offline-total').textContent=formatUpgradeNumber(p.counts.reduce((a,n)=>a+BigInt(n),0n))+' upgrade levels earned';
     $('offline-list').replaceChildren();
     p.counts.forEach((n,i)=>{if(BigInt(n)===0n)return;const li=document.createElement('li');li.textContent=upgradeCatalog[i].name+' +'+formatUpgradeNumber(n);$('offline-list').append(li);});
+    if(!$('offline-list').children.length){const li=document.createElement('li');li.textContent='No new levels yet. Partial time carries over.';$('offline-list').append(li);}
+    $('offline-save-status').textContent=storageOK?'Rewards have already been saved to your permanent upgrades.':'Rewards are in memory only. Browser storage is unavailable.';
     show('offline');
     $('offline-close').focus();
   }
@@ -482,23 +493,25 @@ function weightedEffects(state){
     state=loadProgress(raw,Date.now());ready=true;refreshEffects();
     $('upgrade-open').hidden=false;
     claim(Date.now());
+    if(document.hidden)beginAway();
     if(!storageOK)$('upgrade-warning').textContent='Browser storage is unavailable.';
   };
-  window.__ja2ProgressPaused=()=>ready&&(!!modal||document.hidden);
+  window.__ja2ProgressPaused=()=>ready&&(!!modal||away||document.hidden);
   window.__ja2AutoPlay=()=>ready&&state.auto;
   window.__ja2AutoCamera=()=>ready&&state.camera;
   window.__ja2UpgradeEffect=i=>effects[i]||0;
   window.__ja2ProgressTick=inCombat=>{
     const now=performance.now(),dt=Math.max(0,Math.min(1000,now-lastTick));lastTick=now;
-    if(ready&&!document.hidden&&!modal&&inCombat)combatMS+=dt;
+    if(ready&&!away&&!document.hidden&&!modal&&inCombat)state.combatRemainder=Math.min(Number.MAX_SAFE_INTEGER,state.combatRemainder+dt);
   };
   window.__ja2UpgradeKill=function(){
-    if(!ready)return 0;
-    const elapsed=Math.max(6000,combatMS-lastKill);lastKill=combatMS;
-    if(Math.random()>=-Math.expm1(-elapsed/DROP_MS))return 0;
+    if(!ready||away||document.hidden||modal)return 0;
+    const rolled=combatDropRoll(state);
+    state.lastSeen=Date.now();
+    if(!rolled){persist();return 0;}
     const counts=distributeDrops(state,1n);
     const i=counts.findIndex(n=>n>0n);
-    if(i<0)return 0;
+    if(i<0){persist();return 0;}
     refreshEffects();chat('Upgrade dropped: '+upgradeCatalog[i].name+' • Lv '+formatUpgradeNumber(state.levels[i]));
     state.lastSeen=Date.now();persist();return 1;
   };
@@ -524,13 +537,20 @@ function weightedEffects(state){
       $(id).addEventListener(type,e=>e.stopPropagation());
     }
   }
-  setInterval(()=>{if(ready&&!document.hidden){state.lastSeen=Date.now();persist();}},5000);
-  document.addEventListener('visibilitychange',()=>{
-    if(!ready)return;
-    if(document.hidden){state.lastSeen=Date.now();persist();}
-    else {lastTick=performance.now();claim(Date.now());}
-  });
-  window.addEventListener('pagehide',()=>{if(ready&&!document.hidden){state.lastSeen=Date.now();persist();}});
+  // Record one absence even if both visibilitychange and pagehide fire.
+  // pageshow also covers the browser's back/forward cache.
+  function beginAway(){
+    if(!ready||away)return;
+    away=true;state.lastSeen=Date.now();persist();
+  }
+  function endAway(){
+    if(!ready||!away||document.hidden)return;
+    away=false;lastTick=performance.now();claim(Date.now());
+  }
+  setInterval(()=>{if(ready&&!away&&!document.hidden){state.lastSeen=Date.now();persist();}},5000);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)beginAway();else endAway();});
+  window.addEventListener('pagehide',beginAway);
+  window.addEventListener('pageshow',endAway);
 })();
 
 </script>

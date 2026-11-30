@@ -1444,7 +1444,7 @@ BOOLEAN HandleGotoNewGridNo(SOLDIERTYPE* pSoldier, BOOLEAN* pfKeepMoving, BOOLEA
 		InteractWithOpenableStruct(*pSoldier, *pStructure, bDirection);
 
 		// One needs to walk after....
-		if (pSoldier->bTeam != OUR_TEAM || gTacticalStatus.fAutoBandageMode || pSoldier->uiStatusFlags & SOLDIER_PCUNDERAICONTROL || (WebAutoPlay() && (pSoldier->uiStatusFlags & SOLDIER_UNDERAICONTROL)))
+		if (pSoldier->bTeam != OUR_TEAM || gTacticalStatus.fAutoBandageMode || pSoldier->uiStatusFlags & SOLDIER_PCUNDERAICONTROL || WebPlayerControlledByAI(pSoldier))
 		{
 			pSoldier->bEndDoorOpenCode     = 1;
 			pSoldier->sEndDoorOpenCodeData = sDoorGridNo;
@@ -2156,9 +2156,11 @@ void SelectSoldier(SOLDIERTYPE* const s, const SelSoldierFlags flags)
 
 void LocateSoldier(SOLDIERTYPE* s, BOOLEAN fSetLocator)
 {
-	if (WebFriendlyCameraActive())
+	if (!s) return;
+	// Explicit recenter requests (locator 10) still work.
+	if (WebFriendlyCameraActive() && fSetLocator != 10)
 	{
-		if (s && s->bTeam == OUR_TEAM) SlideTo(s, fSetLocator);
+		if (s->bTeam == OUR_TEAM) SlideTo(s, fSetLocator);
 		return;
 	}
 	//if (!bCenter && SoldierOnScreen(s)) return;
@@ -2189,7 +2191,7 @@ void LocateSoldier(SOLDIERTYPE* s, BOOLEAN fSetLocator)
 
 void InternalLocateGridNo(UINT16 sGridNo, BOOLEAN fForce)
 {
-	if (WebFriendlyCameraActive()) return;
+	if (WebFriendlyCameraActive() && !fForce) return;
 	INT16 sNewCenterWorldX;
 	INT16 sNewCenterWorldY;
 	ConvertGridNoToCenterCellXY(sGridNo, &sNewCenterWorldX, &sNewCenterWorldY);

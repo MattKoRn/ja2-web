@@ -39,3 +39,12 @@ local URL to retain local saves and progression. The shortcut opens the browser;
 Docker must be running. No separate upgrade app is used.
 
 Run `node play/test-progression.mjs` to test the progression core.
+
+## Automation and persistence refinements
+Combat time carries across reloads and is consumed once per kill roll. Short
+absences retain partial reward time, and visibility/page-cache events share one
+absence timestamp. Disabling auto-play yields after the current merc finishes
+(or after an active interrupt). Stationary mercs no longer continuously override
+manual scrolling, and explicitly forced recenter requests still work. Damage
+modifiers round to nearest and no longer reduce high-damage attacks when a
+firepower upgrade is applied.
