@@ -65,3 +65,6 @@ ci/jenkins/config.env
 # Cloud Locker backend: installed deps (npm ci restores them) + filled secrets file.
 cloud/node_modules/
 cloud/.env
+
+# Docker-free local website and downloaded prebuilt engine
+.ja2-local/
