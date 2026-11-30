@@ -40,14 +40,23 @@ RUN --mount=type=cache,id=ja2-build-wasm,target=/build/build-wasm \
 # and cmake's desktop-only "copy assets next to the binary" post-build step errors on it. The WASM
 # build doesn't use that copy - game data is preloaded from fsroot@/game (with its own fsroot/mods)
 # - so an empty dir satisfies the copy without bloating the image.
-    mkdir -p source-ja2/assets/mods \
- && bash wasm-build/configure-ja2.sh \
- && . wasm-build/env.sh && ninja -C build-wasm ja2 \
- && mkdir -p /build/play \
- && cp build-wasm/ja2.js build-wasm/ja2.wasm build-wasm/ja2.data /build/play/ \
+    set -Ee; \
+    stage=prepare; \
+    trap 'rc=$?; printf "\nJA2 WASM build failed during %s (exit %s): %s\n" "$stage" "$rc" "$BASH_COMMAND" >&2; exit "$rc"' ERR; \
+    mkdir -p source-ja2/assets/mods; \
+    stage=configure; echo "=== JA2 WASM: $stage ==="; \
+    bash wasm-build/configure-ja2.sh; \
+    stage=environment; echo "=== JA2 WASM: $stage ==="; \
+    . wasm-build/env.sh; \
+    stage=compile-and-link; echo "=== JA2 WASM: $stage ==="; \
+    ninja -C build-wasm ja2; \
+    stage=stage-artifacts; echo "=== JA2 WASM: $stage ==="; \
+    mkdir -p /build/play; \
+    cp build-wasm/ja2.js build-wasm/ja2.wasm build-wasm/ja2.data /build/play/; \
 # Precompress for nginx gzip_static (infra/nginx.conf): Cloudflare doesn't compress
 # .data (octet-stream) at the edge, so without these the 42 MB preload ships raw.
- && gzip -9 -k -f /build/play/ja2.js /build/play/ja2.wasm /build/play/ja2.data
+    stage=compress; echo "=== JA2 WASM: $stage ==="; \
+    gzip -9 -k -f /build/play/ja2.js /build/play/ja2.wasm /build/play/ja2.data
 
 # ---- runtime ---------------------------------------------------------------------------------
 FROM nginx:1.27-alpine AS runtime
