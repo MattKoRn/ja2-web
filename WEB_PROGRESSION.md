@@ -24,8 +24,15 @@ the current player roster. Militia-only strategic encounters still use the
 original resolver. Auto-play and camera can be disabled in the F8 menu.
 
 Install locally with `install-mod.cmd` on Windows (double click) or
-`bash install-mod.sh` on Linux/macOS. Requires a running Docker installation
-and x86-64-compatible Docker engine; the existing pinned builder compiles WASM.
+`bash install-mod.sh` on Linux/macOS. Automatically installs Docker if needed, starts the engine, waits for Linux
+containers to become available, and compiles WASM using the pinned builder.
+Windows uses the signed official Docker Desktop installer and sets up WSL 2
+when missing; macOS downloads Docker Desktop; Linux uses Docker's official
+local-development installation script. Administrator/password prompts, Docker
+license acceptance and a Windows restart may still require user action. If
+prompted to restart, run the same installer again afterward. Requires x86-64
+Windows/Linux or Intel/Apple silicon macOS (amd64 emulation on Apple silicon).
+On Linux, existing Docker access is reused or sudo is used without changing group membership.
 The script starts a loopback-only container on port 8795 and makes a desktop
 shortcut. Select your own legally owned JA2 Data folder. Keep using the same
 local URL to retain local saves and progression. The shortcut opens the browser;
