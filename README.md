@@ -32,6 +32,34 @@ software blitters, browser-persistent saves, and a File System Access virtual
 filesystem, among others. [`WASM_ADAPTATIONS.md`](WASM_ADAPTATIONS.md) is a writeup of
 how the native desktop engine was made to run in a browser tab.
 
+## Local play — no Docker or compiler
+
+On Windows, double-click `Play-JA2.cmd` (requires Python 3.8+ and desktop Chrome/Edge).
+On any supported desktop OS, run:
+
+```bash
+python3 play-local.py
+```
+
+The first launch downloads the official Virtastic prebuilt release ZIP and caches
+it in `.ja2-local/`. The launcher stages this checkout's HTML and the matched
+JavaScript/WebAssembly/data engine files, disables Cloud Locker, and opens
+http://localhost:8795/. The local HTTP server supplies the security headers needed
+for threaded WebAssembly and binds only to loopback. Choose your own legally
+obtained JA2 Data folder in the browser. No Docker, Rust, Emscripten or npm is needed.
+
+To use a matching fork-specific prebuilt engine instead of upstream, run
+`python play-local.py --bundle PATH_TO_RELEASE.zip` or
+`python play-local.py --engine-dir PATH_TO_ENGINE`. A complete local trio
+`play/ja2.{js,wasm,data}` is also picked up automatically. The upstream binary
+does not include changes to this fork's C++/Rust engine or preloaded data; those
+require a matching precompiled build. HTML changes from this checkout are retained.
+
+For static hosting, run `python play-local.py --prepare-only`, then publish
+`.ja2-local/site/` using the cross-origin isolation headers in
+[SELF_HOSTING.md](SELF_HOSTING.md). Opening HTML directly via `file://` cannot
+provide the required headers. Docker remains an optional deployment/build path.
+
 ## Playing
 
 Open [ja2.virtastic.app](https://ja2.virtastic.app) in desktop Chrome (or Chromium /
