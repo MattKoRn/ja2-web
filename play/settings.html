@@ -113,7 +113,7 @@
       <option value="NEAR_PERFECT">Near perfect with oversampling</option>
     </select>
     <div class="checks">
-      <label><input type="checkbox" id="fullscreen"> Fullscreen</label>
+      <span class="note">Use the Fullscreen button in the running game to enter or exit fullscreen.</span>
       <label><input type="checkbox" id="playSounds" checked> Play Sounds</label>
     </div>
   </div>
@@ -237,7 +237,6 @@ function loadUI(){
     if (cfg.resversion) $('gameVersion').value = cfg.resversion;
     if (cfg.res){ var m = cfg.res.split('x'); $('resX').value = m[0]; $('resY').value = m[1]; }
     if (cfg.scaling) $('scaling').value = cfg.scaling;
-    $('fullscreen').checked = !!cfg.fullscreen;
     $('playSounds').checked = !cfg.nosound;
     renderMods(cfg.mods || []);
     validateRes();
@@ -254,7 +253,7 @@ function collectCfg(){
     res: $('resX').value + 'x' + $('resY').value,
     resversion: $('gameVersion').value,
     scaling: $('scaling').value,
-    fullscreen: $('fullscreen').checked,
+    fullscreen: false,
     nosound: !$('playSounds').checked,
     mods: enabledMods()
   };

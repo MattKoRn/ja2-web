@@ -35,7 +35,7 @@
   //  power consumption, higher values can make the game appear to be more responsive.
   //  Minimum: 1, Maximum: 144
   //  Stracciatella default value: 40
-  "target_fps": 40,
+  "target_fps": 60,
 
   // Many of the game's predefined durations are multiplied by this value, including animations. This means
   // that a value greater than 1 slows down the game, while values less than 1 speed it up. For example, the

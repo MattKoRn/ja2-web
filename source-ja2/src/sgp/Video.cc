@@ -563,6 +563,11 @@ void RefreshScreen(void)
 // declared in Video.h.
 void RefreshScreenCapped()
 {
+#ifdef __EMSCRIPTEN__
+	// The browser pump already applies the configured FPS limit (max 60).
+	// A second elapsed-time check here would skip vsync-aligned frames.
+	RefreshScreen();
+#else
 	static std::chrono::steady_clock::time_point LastRefresh;
 
 	auto const now{ std::chrono::steady_clock::now() };
@@ -572,6 +577,7 @@ void RefreshScreenCapped()
 		LastRefresh = now;
 		RefreshScreen();
 	}
+#endif
 }
 
 

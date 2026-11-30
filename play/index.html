@@ -25,7 +25,12 @@
      sizes the canvas inside it per screen (native tactical vs. zoomed-to-fill UI). */
   #wrap{position:relative;width:100vw;height:100vh;overflow:hidden}
   canvas{outline:none;display:block;position:absolute;left:0;top:0;image-rendering:auto}
-  #fps{position:fixed;right:8px;top:6px;color:#4a4;font:12px monospace;opacity:.7;display:none}
+  #fps{position:fixed;right:8px;top:46px;color:#4a4;font:12px monospace;opacity:.7;display:none;pointer-events:none}
+  #fullscreen-controls{position:fixed;top:8px;right:8px;z-index:90;text-align:right}
+  #fullscreen-toggle{border:1px solid #a89460;border-radius:4px;background:#15140f;color:#f1e4bd;padding:6px 10px;font:13px system-ui,sans-serif;cursor:pointer;opacity:.75}
+  #fullscreen-toggle:hover,#fullscreen-toggle:focus-visible{opacity:1}
+  #fullscreen-message{max-width:260px;margin-top:4px;padding:6px;background:#15140f;color:#f1e4bd;font:12px system-ui,sans-serif}
+  #fullscreen-message:empty{display:none}
   /* --- Themed loading overlay (matches launcher.html: Arulco black + jungle khaki
      + a low blood-red ember). Covers the canvas during download/boot; fades out on
      the engine's first frame. --- */
@@ -250,6 +255,10 @@
   </div>
 </div>
 <div id="fps"></div>
+<div id="fullscreen-controls" hidden>
+  <button id="fullscreen-toggle" type="button" aria-pressed="false">Fullscreen</button>
+  <div id="fullscreen-message" role="status"></div>
+</div>
 <script>
 var statusEl = document.getElementById('status');
 var subEl = document.getElementById('substatus');
@@ -343,6 +352,35 @@ function layoutCanvas(){
 // onGameReady still calls fitCanvas() - keep the name as an alias.
 function fitCanvas(){ layoutCanvas(); }
 window.addEventListener('resize', layoutCanvas);
+// Fullscreen the document, not the SDL canvas: the CSS crop/scale, overlays,
+// and exit control remain intact, and the engine's backing store is unchanged.
+var fullscreenButton = document.getElementById('fullscreen-toggle');
+var fullscreenMessage = document.getElementById('fullscreen-message');
+function updateFullscreen(){
+  var active = !!document.fullscreenElement;
+  fullscreenButton.textContent = active ? 'Exit fullscreen' : 'Fullscreen';
+  fullscreenButton.setAttribute('aria-pressed', String(active));
+  fullscreenMessage.textContent = '';
+  layoutCanvas();
+}
+document.addEventListener('fullscreenchange', updateFullscreen);
+fullscreenButton.addEventListener('click', async function(e){
+  e.stopPropagation();
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (document.fullscreenEnabled && document.documentElement.requestFullscreen)
+      await document.documentElement.requestFullscreen();
+    else throw new Error('Fullscreen is unavailable');
+    updateFullscreen();
+  } catch(err){
+    fullscreenMessage.textContent = 'Fullscreen unavailable here. Try opening the game in its own browser tab.';
+  }
+  document.getElementById('canvas').focus({preventScroll:true});
+});
+// Do not pass button interactions through to the game.
+['mousedown','mouseup','keydown','keyup'].forEach(function(type){
+  fullscreenButton.addEventListener(type, function(e){ e.stopPropagation(); });
+});
 (function watchCanvas(){
   var c = document.getElementById('canvas');
   if (!c) return;
@@ -1110,6 +1148,9 @@ var Module = {
         }
 
         cfg.res = computeStartResolution();
+        // Browser fullscreen requires a user gesture. Do not let SDL request
+        // it during boot or resize the framebuffer; use our in-game control.
+        cfg.fullscreen = false;
         // JA2's default "PERFECT" (pixel-perfect) scaling hard-errors when the
         // game resolution exceeds the desktop/display size - which our auto-res
         // routinely does. LINEAR scales any size cleanly, so it's the browser default.
@@ -1214,28 +1255,63 @@ addEventListener('click', resumeAudio);
 addEventListener('keydown', resumeAudio);
 
 // ---- Main-loop pump (CS-Web pattern) ----
-// MessageChannel messages are not throttled in hidden tabs; RAF paces us to
-// vsync when visible. The C++ side self-limits game cycles to 144Hz.
+// RAF paces visible rendering; MessageChannel yields to the browser between
+// frames. The web pump is the single frame limiter (up to 60 FPS).
+// Keep a phase-based deadline so 60Hz timestamp jitter doesn't halve the
+// frame rate and high-refresh displays don't run the engine faster.
+function makeFrameGate(fps){
+  var interval = 1000 / fps, next = null;
+  return function(timestamp){
+    if (timestamp === null){ next = null; return false; }
+    if (next !== null && timestamp + 1 < next) return false;
+    next = next === null || timestamp >= next + interval
+      ? timestamp + interval : next + interval;
+    return true;
+  };
+}
 var pumpStarted = false;
 window.__pumpErrors = 0;
-function startPump(){
+function startPump(targetFPS){
   if (pumpStarted) return;
   pumpStarted = true;
   statusEl.classList.add('hide');   // fade the themed loading overlay out
   var mc = new MessageChannel();
-  var scheduled = false;
+  var scheduled = false, stopped = false;
+  var rafId = null, timerId = null;
+  var fps = Math.max(1, Math.min(60, Number(targetFPS) || 60));
+  var due = makeFrameGate(fps);
   var frames = 0, lastT = performance.now();
   var fpsEl = document.getElementById('fps');
   function scheduleNext(){
-    if (scheduled) return;
+    if (scheduled || stopped) return;
     scheduled = true;
-    // Visible: pace to vsync via RAF. Hidden: RAF is throttled/stopped by the
-    // browser, so drive via MessageChannel - but cap to ~120Hz with a timer so
-    // a backgrounded tab keeps running without pinning a CPU core (RAF would
-    // give 0fps; a bare postMessage loop gave ~200k fps).
-    if (document.hidden) setTimeout(function(){ mc.port2.postMessage(0); }, 8);
-    else requestAnimationFrame(function(){ mc.port2.postMessage(0); });
+    if (document.hidden){
+      // Background timers may be throttled by the browser; do not catch up.
+      timerId = setTimeout(function(){
+        timerId = null;
+        mc.port2.postMessage(0);
+      }, 1000 / fps);
+    } else {
+      rafId = requestAnimationFrame(function(timestamp){
+        rafId = null;
+        if (due(timestamp)) mc.port2.postMessage(0);
+        else { scheduled = false; scheduleNext(); }
+      });
+    }
   }
+  document.addEventListener('visibilitychange', function(){
+    due(null);
+    // A pending RAF may never fire after hiding. Swap schedulers, but keep
+    // an already queued MessageChannel frame as the sole outstanding call.
+    if (rafId !== null){
+      cancelAnimationFrame(rafId); rafId = null; scheduled = false;
+    }
+    if (timerId !== null){
+      clearTimeout(timerId); timerId = null; scheduled = false;
+    }
+    frames = 0; lastT = performance.now();
+    scheduleNext();
+  });
   // ?perf: rolling frame-time stats over the last 600 pump calls, exposed as
   // window.__ja2FrameStats = {n, avg, p95, max} (ms). Zero cost when absent.
   var perfOn = /[?&]perf\b/.test(location.search);
@@ -1267,6 +1343,7 @@ function startPump(){
       // The game called exit() (Quit menu / SDL_QUIT). Emscripten unwinds the
       // pump call with an ExitStatus; restart instead of ending the tab.
       if (e && (e.name === 'ExitStatus' || /ExitStatus/.test(String(e)))){
+        stopped = true;
         restartGame('exit');
         return; // stop pumping; restartGame reloads
       }
@@ -1279,6 +1356,7 @@ function startPump(){
         statusEl.classList.add('err');
         if (ldStatusEl) ldStatusEl.textContent = 'The game hit an error and stopped';
         subEl.textContent = String(e && e.message || e) + ' - reload the page to continue from your last save.';
+        stopped = true;
         return; // do not reschedule
       }
       console.error('pump error', e);
@@ -1286,17 +1364,22 @@ function startPump(){
     frames++;
     var now = performance.now();
     if (now - lastT > 1000){
-      fpsEl.textContent = frames + ' fps';
+      fpsEl.textContent = Math.round(frames * 1000 / (now - lastT)) + ' fps';
       frames = 0; lastT = now;
     }
     scheduleNext();
   };
-  mc.port2.postMessage(0);
+  scheduleNext();
 }
 
 // The game calls Module.onGameReady from MainLoop() once init succeeded;
 // only then is it safe to pump. If main() bails early we show its error.
-Module.onGameReady = function(){ window.__ja2Booted = true; startPump(); layoutCanvas(); };
+Module.onGameReady = function(targetFPS){
+  window.__ja2Booted = true;
+  startPump(targetFPS);
+  document.getElementById('fullscreen-controls').hidden = false;
+  updateFullscreen();
+};
 </script>
 <script>
 // Data source depends on how the chooser (launcher.html) sent us here:
