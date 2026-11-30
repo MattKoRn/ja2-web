@@ -39,3 +39,6 @@ wasm-build/fltk.tar.gz
 play/.env
 *.log
 .DS_Store
+
+# Docker-free local site and release download cache
+.ja2-local/
