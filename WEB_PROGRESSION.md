@@ -71,3 +71,8 @@ Auto-combat now uses the normal tactical combat entry point when hostile presenc
 Browser AI ownership is now runtime-only. Loading a battle clears stale non-scripted player AI-control flags and unfinished AI actions without refreshing APs, changing the team turn, or clearing interrupts. Automation starts from the loaded tactical screen (after fade/placement), selecting eligible mercs with unspent APs from the current roster, prioritizing those who see enemies. Completed mercs yield to the same live-roster scheduler rather than a potentially stale NPC AI list. Ordinary speech no longer blocks automation in an existing battle; scripted actions, actual conversations, active attacks and manual action locks remain respected. Off returns control at the next merc boundary. Vehicles, robots and escorted NPCs are excluded from automatic control.
 
 The status bridge now requires protocol 2, so the updated page reports an incompatible engine if an older WASM build is still loaded. It does not report older automation as running. Player turn timer counters are no longer updated by the NPC progress bar during browser automation.
+
+
+## Compatible local engine
+
+The local launcher no longer downloads the upstream Virtastic binary. It compiles the fork with Docker and caches the result by source content, or accepts an explicitly supplied compatible fork bundle/directory. The explicit protocol export is checked at build, staging and browser startup. The localhost save origin remains unchanged. Use `Play-JA2.cmd --build-engine` (Windows) or `python3 play-local.py --build-engine` to force a rebuild.

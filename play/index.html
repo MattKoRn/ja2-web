@@ -431,7 +431,7 @@ function nextUpgradeEffect(state,i){
 (function(){
   const $=id=>document.getElementById(id);
   let state,ready=false,modal='',storageOK=true,tab='Combat',sub='Firepower';
-  let effects=Array(10).fill(0),lastTick=performance.now(),away=false,wasCombat=false,engineCombatStatus=-1;
+  let effects=Array(10).fill(0),lastTick=performance.now(),away=false,wasCombat=false,engineCombatStatus=-1,engineProtocol=0;
   const labels=['Damage bonus','Damage resistance','Marksmanship','Dexterity','Agility','Strength','Wisdom','Leadership','Medical','Mechanical / explosives'];
   function persist(){
     try{localStorage.setItem(SAVE_KEY,JSON.stringify(state));storageOK=true;$('upgrade-warning').textContent='';}
@@ -453,14 +453,16 @@ function nextUpgradeEffect(state,i){
     $('upgrade-next').textContent='Next offline level after '+formatAway(DROP_MS-state.offlineRemainder)+' away. Active combat time toward drop rolls: '+formatAway(state.combatRemainder)+'.';
   }
   function renderCombatStatus(){
-    const label=autoCombatStatusLabel(state.auto||engineCombatStatus===7?engineCombatStatus:0);
-    $('upgrade-combat-status').textContent='Engine status: '+label+(state.auto&&engineCombatStatus<0?' — if this persists, rebuild or update the WASM engine.':'');
+    const compatible=compatibleAutoCombatEngine(engineProtocol);
+    const label=compatible?autoCombatStatusLabel(state.auto||engineCombatStatus===7?engineCombatStatus:0):'Incompatible engine';
+    $('upgrade-combat-status').textContent='Engine status: '+label+(!compatible?' — this installation uses an older or upstream engine. Run the updated local launcher to build the fork. Your saves are unchanged.':'');
     $('upgrade-open').title='Auto-combat: '+label;
-    $('upgrade-open').textContent='Upgrades [F8] · Auto '+(state.auto?(engineCombatStatus===5?'RUNNING':'ON'):'OFF')+' · Cam '+(autoCameraEnabled(state)?'ON':'OFF');
+    $('upgrade-open').textContent='Upgrades [F8] · Auto '+(state.auto?(!compatible?'UNAVAILABLE':engineCombatStatus===5?'RUNNING':'ON'):'OFF')+' · Cam '+(autoCameraEnabled(state)?'ON':'OFF');
   }
   window.__ja2AutoCombatStatus=(code,version)=>{
-    if(!compatibleAutoCombatEngine(version))code=-1;
-    if(code===engineCombatStatus)return;
+    if(!compatibleAutoCombatEngine(version))return;
+    if(code===engineCombatStatus&&version===engineProtocol)return;
+    engineProtocol=version;
     engineCombatStatus=code;
     if(ready)renderCombatStatus();
   };
@@ -536,8 +538,10 @@ function nextUpgradeEffect(state,i){
     if(modal==='upgrades')show('');
     else {render();show('upgrades');$('upgrade-close').focus();}
   }
-  window.__ja2ProgressReady=function(){
+  window.__ja2ProgressReady=function(protocol){
     if(ready)return;
+    engineProtocol=protocol||0;
+    if(compatibleAutoCombatEngine(engineProtocol))engineCombatStatus=1;
     let raw=null;try{raw=localStorage.getItem(SAVE_KEY);}catch(e){storageOK=false;}
     state=loadProgress(raw,Date.now());ready=true;refreshEffects();
     $('upgrade-open').hidden=false;
@@ -546,7 +550,7 @@ function nextUpgradeEffect(state,i){
     if(!storageOK)$('upgrade-warning').textContent='Browser storage is unavailable.';
   };
   window.__ja2ProgressPaused=()=>ready&&(!!modal||away||document.hidden);
-  window.__ja2AutoPlay=()=>ready&&state.auto;
+  window.__ja2AutoPlay=()=>ready&&compatibleAutoCombatEngine(engineProtocol)&&state.auto;
   window.__ja2AutoCamera=()=>ready&&autoCameraEnabled(state);
   window.__ja2AutoCenter=()=>ready&&autoCameraEnabled(state)&&state.center;
   window.__ja2AutoStopThreshold=()=>ready?autoStopThreshold(state):0;
@@ -1737,7 +1741,8 @@ function startPump(targetFPS){
 // only then is it safe to pump. If main() bails early we show its error.
 Module.onGameReady = function(targetFPS){
   window.__ja2Booted = true;
-  window.__ja2ProgressReady();
+  var protocol=typeof Module._ja2_auto_combat_protocol==='function'?Module._ja2_auto_combat_protocol():0;
+  window.__ja2ProgressReady(protocol);
   startPump(targetFPS);
   document.getElementById('fullscreen-controls').hidden = false;
   updateFullscreen();

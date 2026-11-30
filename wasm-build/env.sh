@@ -33,6 +33,6 @@ export JA2_LINK_FLAGS="-pthread -fexceptions -sPTHREAD_POOL_SIZE=8 \
 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=536870912 -sMAXIMUM_MEMORY=4294967296 \
 -sMALLOC=mimalloc -sEXIT_RUNTIME=0 -sSTACK_SIZE=8388608 -sENVIRONMENT=web,worker -sFORCE_FILESYSTEM=1 \
 -sAUDIO_WORKLET=1 -sWASM_WORKERS=1 \
--lidbfs.js -sEXPORTED_FUNCTIONS=_main,_ja2_pump_frame \
+-lidbfs.js -sEXPORTED_FUNCTIONS=_main,_ja2_pump_frame,_ja2_auto_combat_protocol \
 -sEXPORTED_RUNTIME_METHODS=ccall,FS,ENV,callMain,addRunDependency,removeRunDependency \
 --preload-file $JA2WEB_ROOT/fsroot@/game"

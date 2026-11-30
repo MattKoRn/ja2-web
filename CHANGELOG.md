@@ -6,6 +6,8 @@ port changes below.
 
 ## [Unreleased]
 
+- Fix incompatible auto-combat engine: local launcher builds and caches the actual fork instead of downloading upstream; explicit WASM protocol handshake and build-time export check.
+
 - Auto-combat: resume during existing player turns and mid-battle saves with runtime ownership and a live squad scheduler; preserve APs and interrupts and avoid stale NPC AI queues.
 
 - Fix automated mercs inheriting zero-range stationary NPC orders; initialize turn-based AI before first refresh, replan on newly spotted threats, and start combat for already-known enemy presence. Report actual engine automation state in F8.

@@ -53,6 +53,7 @@ RUN --mount=type=cache,id=ja2-build-wasm,target=/build/build-wasm \
     stage=stage-artifacts; echo "=== JA2 WASM: $stage ==="; \
     mkdir -p /build/play; \
     cp build-wasm/ja2.js build-wasm/ja2.wasm build-wasm/ja2.data /build/play/; \
+    grep -q '_ja2_auto_combat_protocol' /build/play/ja2.js; \
 # Precompress for nginx gzip_static (infra/nginx.conf): Cloudflare doesn't compress
 # .data (octet-stream) at the edge, so without these the 42 MB preload ships raw.
     stage=compress; echo "=== JA2 WASM: $stage ==="; \

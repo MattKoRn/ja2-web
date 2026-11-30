@@ -176,6 +176,11 @@ extern void UpdateJA2Clock();
 extern void SetWebModalClockPaused(bool);
 extern void WebAutoPlayTick();
 
+extern "C" EMSCRIPTEN_KEEPALIVE int ja2_auto_combat_protocol()
+{
+	return 2;
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE void ja2_pump_frame()
 {
 	const bool modal = EM_ASM_INT({ return window.__ja2ProgressPaused && window.__ja2ProgressPaused() ? 1 : 0; }) != 0;
