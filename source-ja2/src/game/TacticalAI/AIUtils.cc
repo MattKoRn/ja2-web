@@ -1,4 +1,5 @@
 #include "AI.h"
+#include "WebProgression.h"
 #include "Animation_Control.h"
 #include "Isometric_Utils.h"
 #include "Weapons.h"
@@ -1940,6 +1941,14 @@ INT32 CalcManThreatValue( SOLDIERTYPE *pEnemy, INT16 sMyGrid, UINT8 ubReduceForC
 
 INT16 RoamingRange(SOLDIERTYPE *pSoldier, INT16 * pusFromGridNo)
 {
+	// Recruited, profiled mercs can have stationary NPC orders and a
+	// zero-tile range. Automated player mercs must be able to pursue
+	// known threats; normal AP, path and visibility checks still apply.
+	if (WebPlayerControlledByAI(pSoldier))
+	{
+		*pusFromGridNo = pSoldier->sGridNo;
+		return MAX_ROAMING_RANGE;
+	}
 	if ( CREATURE_OR_BLOODCAT( pSoldier ) )
 	{
 		if ( pSoldier->bAlertStatus == STATUS_BLACK )

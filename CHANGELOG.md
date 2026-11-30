@@ -6,6 +6,8 @@ port changes below.
 
 ## [Unreleased]
 
+- Fix automated mercs inheriting zero-range stationary NPC orders; initialize turn-based AI before first refresh, replan on newly spotted threats, and start combat for already-known enemy presence. Report actual engine automation state in F8.
+
 - Progression: configurable auto-combat health threshold, optional automation-only friendly camera, and camera status in the F8 control.
 - Preview marginal upgrade effects and award accumulated combat time without losing whole ten-minute intervals at a kill.
 - Optional reward-only offline reports, exact offline elapsed-time arithmetic and invalid camera-target filtering.

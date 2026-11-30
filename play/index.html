@@ -278,9 +278,9 @@
 <div id="upgrades-overlay" class="up-overlay" hidden>
   <section class="up-panel" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
     <header><h2 id="upgrade-title">Campaign Upgrades</h2><button id="upgrade-close" type="button">Close [F8]</button></header>
-    <p id="upgrade-summary"></p><p id="upgrade-warning" role="alert"></p>
+    <p id="upgrade-summary"></p><p id="upgrade-warning" role="alert"></p><p id="upgrade-combat-status" role="status"></p>
     <div class="up-controls"><label><input id="upgrade-auto" type="checkbox"> Auto-combat</label><label><input id="upgrade-camera" type="checkbox"> Friendly auto-camera</label><label><input id="upgrade-wound-stop" type="checkbox"> Stop auto-combat at low health</label><label>Health threshold <select id="upgrade-health-threshold"><option value="20">20%</option><option value="35">35%</option><option value="50">50%</option><option value="65">65%</option></select></label><label><input id="upgrade-center" type="checkbox"> Center each new active merc</label><label><input id="upgrade-camera-auto-only" type="checkbox"> Camera only during auto-combat</label><label><input id="upgrade-reward-only" type="checkbox"> Only show offline reports with rewards</label></div>
-    <p>Auto-combat takes over player turns. Switching it off returns control after the current merc finishes, or after an active interrupt. Optional safety stop disables automation when a living, non-vehicle merc is at or below the selected health threshold. Camera-only-during-auto mode preserves vanilla camera behavior when auto-combat is off.</p><p id="upgrade-next"></p>
+    <p>Auto-combat takes over player turns and can start turn-based combat once enemy presence is known. Switching it off returns control after the current merc finishes, or after an active interrupt. Optional safety stop disables automation when a living, non-vehicle merc is at or below the selected health threshold. Camera-only-during-auto mode preserves vanilla camera behavior when auto-combat is off.</p><p id="upgrade-next"></p>
     <nav id="upgrade-tabs" aria-label="Upgrade tabs"></nav><nav id="upgrade-subtabs" aria-label="Upgrade subtabs"></nav>
     <p id="upgrade-effect"></p><div id="upgrade-list"></div>
     <p>Levels persist across new campaigns. Upgrades drop from hostile kills and time away. Mobility is capped; combat effects are bounded by engine limits.</p>
@@ -408,6 +408,7 @@ function combatDropCount(state,rng=Math.random){
 }
 function autoCameraEnabled(state){return state.camera&&(!state.cameraAutoOnly||state.auto);}
 function autoStopThreshold(state){return state.auto&&state.woundStop?state.healthThreshold:0;}
+function autoCombatStatusLabel(code){return ["Off","Waiting for tactical screen","Waiting for enemy contact","Waiting for current action or dialogue","Opposing turn","Controlling mercs","Starting player AI","Returning to manual control"][code]||"Waiting for compatible engine";}
 function weightedEffects(state){
   const groups=Array(10).fill(0n);
   upgradeCatalog.forEach((u,i)=>groups[u.group]+=BigInt(state.levels[i])*BigInt(u.weight));
@@ -429,7 +430,7 @@ function nextUpgradeEffect(state,i){
 (function(){
   const $=id=>document.getElementById(id);
   let state,ready=false,modal='',storageOK=true,tab='Combat',sub='Firepower';
-  let effects=Array(10).fill(0),lastTick=performance.now(),away=false,wasCombat=false;
+  let effects=Array(10).fill(0),lastTick=performance.now(),away=false,wasCombat=false,engineCombatStatus=-1;
   const labels=['Damage bonus','Damage resistance','Marksmanship','Dexterity','Agility','Strength','Wisdom','Leadership','Medical','Mechanical / explosives'];
   function persist(){
     try{localStorage.setItem(SAVE_KEY,JSON.stringify(state));storageOK=true;$('upgrade-warning').textContent='';}
@@ -437,7 +438,7 @@ function nextUpgradeEffect(state,i){
   }
   function refreshEffects(){effects=weightedEffects(state);}
   function renderStatus(){
-    $('upgrade-open').textContent='Upgrades [F8] · Auto '+(state.auto?'ON':'OFF')+' · Cam '+(autoCameraEnabled(state)?'ON':'OFF');
+    renderCombatStatus();
     $('upgrade-auto').checked=state.auto;
     $('upgrade-camera').checked=state.camera;
     $('upgrade-wound-stop').checked=state.woundStop;
@@ -450,6 +451,17 @@ function nextUpgradeEffect(state,i){
     $('upgrade-reward-only').checked=state.rewardOnly;
     $('upgrade-next').textContent='Next offline level after '+formatAway(DROP_MS-state.offlineRemainder)+' away. Active combat time toward drop rolls: '+formatAway(state.combatRemainder)+'.';
   }
+  function renderCombatStatus(){
+    const label=autoCombatStatusLabel(state.auto||engineCombatStatus===7?engineCombatStatus:0);
+    $('upgrade-combat-status').textContent='Engine status: '+label+(state.auto&&engineCombatStatus<0?' — if this persists, rebuild or update the WASM engine.':'');
+    $('upgrade-open').title='Auto-combat: '+label;
+    $('upgrade-open').textContent='Upgrades [F8] · Auto '+(state.auto?(engineCombatStatus===5?'RUNNING':'ON'):'OFF')+' · Cam '+(autoCameraEnabled(state)?'ON':'OFF');
+  }
+  window.__ja2AutoCombatStatus=code=>{
+    if(code===engineCombatStatus)return;
+    engineCombatStatus=code;
+    if(ready)renderCombatStatus();
+  };
   function chat(message){
     state.log.push(message);state.log=state.log.slice(-30);
     $('upgrade-chat').textContent=message;

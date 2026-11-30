@@ -42,6 +42,7 @@
 #include "ScreenIDs.h"
 #include "JAScreens.h"
 #include "Interface_Dialogue.h"
+#include "Handle_UI.h"
 
 // for that single policy check :|
 #include "GamePolicy.h"
@@ -183,6 +184,12 @@ static void FreezeInterfaceForEnemyTurn(void)
 static void EndInterrupt(BOOLEAN fMarkInterruptOccurred);
 
 #ifdef __EMSCRIPTEN__
+enum class WebCombatStatus { Off, NotTactical, WaitingContact, Blocked, OpposingTurn, Acting, Starting, Yielding };
+
+static void ReportWebCombatStatus(WebCombatStatus status)
+{
+	EM_ASM({ if (window.__ja2AutoCombatStatus) window.__ja2AutoCombatStatus($0); }, static_cast<int>(status));
+}
 // Called once per browser frame, including after interrupts and loaded saves.
 // The existing AI list owns sequencing and EndAIGuysTurn owns turn completion.
 void WebAutoPlayTick()
@@ -190,10 +197,55 @@ void WebAutoPlayTick()
 	// Do not fight manual scrolling when the tracked merc is stationary.
 	static SOLDIERTYPE* previousTarget = nullptr;
 	static INT16 previousGrid = NOWHERE;
-	if (guiCurrentScreen != GAME_SCREEN || !(gTacticalStatus.uiFlags & INCOMBAT))
+	// Only initiate a battle once per known enemy-presence episode. Do not
+	// force repeated combat transitions after the engine exits combat.
+	static bool triedContact = false;
+	const bool enabled = WebAutoPlay();
+	if (!enabled || !gTacticalStatus.fEnemyInSector) triedContact = false;
+	if (guiCurrentScreen != GAME_SCREEN)
 	{
 		previousTarget = nullptr;
 		previousGrid = NOWHERE;
+		triedContact = false;
+		ReportWebCombatStatus(enabled ? WebCombatStatus::NotTactical : WebCombatStatus::Off);
+		return;
+	}
+	if (!(gTacticalStatus.uiFlags & INCOMBAT))
+	{
+		previousTarget = nullptr;
+		previousGrid = NOWHERE;
+		if (!enabled) { ReportWebCombatStatus(WebCombatStatus::Off); return; }
+		if (gTacticalStatus.bBoxingState != NOT_BOXING || gTacticalStatus.ubAttackBusyCount ||
+			gTacticalStatus.fAutoBandageMode || gTacticalStatus.fAutoBandagePending ||
+			gTacticalStatus.fEnemySightingOnTheirTurn || gfInTalkPanel || AreInMeanwhile() ||
+			(gTacticalStatus.uiFlags & ENGAGED_IN_CONV) || !DialogueQueueIsEmptyAndNobodyIsTalking() ||
+			gCurrentUIMode != MOVE_MODE)
+		{
+			ReportWebCombatStatus(WebCombatStatus::Blocked);
+			return;
+		}
+		// Enemy presence is already known to the player; do not reveal or
+		// target unseen enemies. Use the normal engine combat entry point.
+		if (!triedContact && gTacticalStatus.fEnemyInSector && NumCapableEnemyInSector() > 0)
+		{
+			bool canFight = false;
+			FOR_EACH_IN_TEAM(s, OUR_TEAM)
+			{
+				if (OK_CONTROLLABLE_MERC(s) && !IsMechanical(*s))
+				{
+					canFight = true;
+					break;
+				}
+			}
+			if (canFight)
+			{
+				triedContact = true;
+				ReportWebCombatStatus(WebCombatStatus::Starting);
+				EnterCombatMode(OUR_TEAM);
+				return;
+			}
+		}
+		ReportWebCombatStatus(WebCombatStatus::WaitingContact);
 		return;
 	}
 	if (!WebAutoCamera())
@@ -238,24 +290,42 @@ void WebAutoPlayTick()
 			}
 		}
 	}
-	if (!WebAutoPlay() || gTacticalStatus.ubCurrentTeam != OUR_TEAM ||
-		gTacticalStatus.ubAttackBusyCount || gTacticalStatus.bBoxingState != NOT_BOXING ||
-		gTacticalStatus.fAutoBandageMode || gTacticalStatus.fAutoBandagePending ||
-		gTacticalStatus.fEnemySightingOnTheirTurn || gfInTalkPanel || !DialogueQueueIsEmptyAndNobodyIsTalking()) return;
+	const bool autoNow = WebAutoPlay();
+	if (gTacticalStatus.ubCurrentTeam != OUR_TEAM)
+	{
+		ReportWebCombatStatus(autoNow ? WebCombatStatus::OpposingTurn : WebCombatStatus::Off);
+		return;
+	}
 	FOR_EACH_IN_TEAM(s, OUR_TEAM)
 	{
-		if (s->bInSector && (s->uiStatusFlags & SOLDIER_UNDERAICONTROL)) return;
+		if (s->bActive && s->bInSector && (s->uiStatusFlags & SOLDIER_UNDERAICONTROL))
+		{
+			ReportWebCombatStatus(autoNow ? WebCombatStatus::Acting : WebCombatStatus::Yielding);
+			return;
+		}
 	}
+	if (!autoNow) { ReportWebCombatStatus(WebCombatStatus::Off); return; }
+	if (gTacticalStatus.ubAttackBusyCount || gTacticalStatus.bBoxingState != NOT_BOXING ||
+		gTacticalStatus.fAutoBandageMode || gTacticalStatus.fAutoBandagePending ||
+		gTacticalStatus.fEnemySightingOnTheirTurn || gfInTalkPanel || AreInMeanwhile() ||
+		(gTacticalStatus.uiFlags & ENGAGED_IN_CONV) || !DialogueQueueIsEmptyAndNobodyIsTalking())
+	{
+		ReportWebCombatStatus(WebCombatStatus::Blocked);
+		return;
+	}
+	ReportWebCombatStatus(WebCombatStatus::Starting);
 	if (BuildAIListForTeam(OUR_TEAM))
 	{
 		if (SOLDIERTYPE* s = RemoveFirstAIListEntry())
 		{
 			FreezeInterfaceForEnemyTurn();
 			StartNPCAI(*s);
+			ReportWebCombatStatus(WebCombatStatus::Acting);
 			return;
 		}
 	}
 	EndTurn(ENEMY_TEAM);
+	ReportWebCombatStatus(WebCombatStatus::OpposingTurn);
 }
 #endif
 

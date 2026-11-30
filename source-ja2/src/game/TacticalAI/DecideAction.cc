@@ -1,4 +1,5 @@
 #include "AI.h"
+#include "WebProgression.h"
 #include "AIInternals.h"
 #include "Animation_Control.h"
 #include "Boxing.h"
@@ -3612,6 +3613,19 @@ static INT8 DecideActionBlack(SOLDIERTYPE* pSoldier)
 
 INT8 DecideAction(SOLDIERTYPE *pSoldier)
 {
+	// Use combat orders only while choosing an automated merc's action.
+	// Restore their original orders before returning (including saves).
+	const bool webCombat = WebPlayerControlledByAI(pSoldier) && !pSoldier->ubQuoteRecord &&
+		!(pSoldier->uiStatusFlags & SOLDIER_PCUNDERAICONTROL);
+	const INT8 previousOrders = pSoldier->bOrders;
+	if (webCombat)
+	{
+		pSoldier->bOrders = SEEKENEMY;
+		pSoldier->bBypassToGreen = FALSE;
+		// Known opposition does not provide the AI with unseen coordinates.
+		if (pSoldier->bAlertStatus < STATUS_RED && gTacticalStatus.fEnemyInSector)
+			pSoldier->bAlertStatus = STATUS_RED;
+	}
 	INT8 bAction = AI_ACTION_NONE;
 
 #ifdef AI_TIMING_TESTS
@@ -3684,6 +3698,7 @@ INT8 DecideAction(SOLDIERTYPE *pSoldier)
 				break;
 		}
 	}
+	if (webCombat) pSoldier->bOrders = previousOrders;
 	SLOGD("DecideAction: selected action {}, actionData {}\n\n",
 		bAction, pSoldier->usActionData);
 	return(bAction);

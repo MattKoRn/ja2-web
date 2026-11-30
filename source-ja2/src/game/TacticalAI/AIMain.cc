@@ -625,6 +625,15 @@ void StartNPCAI(SOLDIERTYPE& s)
 	s.sLastTwoLocations[0] = NOWHERE;
 	s.sLastTwoLocations[1] = NOWHERE;
 
+	// The browser can start a player AI turn before any NPC AI has run
+	// this frame. Initialize turn-based mode before refreshing decisions.
+	if (WebPlayerControlledByAI(&s))
+	{
+		gfTurnBasedAI = TRUE;
+		s.bBypassToGreen = FALSE;
+		s.bNewSituation = IS_NEW_SITUATION;
+	}
+
 	RefreshAI(&s);
 	SLOGD("Giving control to {}", s.ubID);
 
@@ -2006,7 +2015,9 @@ static void ManChecksOnFriends(SOLDIERTYPE* pSoldier)
 
 void SetNewSituation( SOLDIERTYPE * pSoldier )
 {
-	if ( pSoldier->bTeam != OUR_TEAM )
+	// Automated mercs need to replan when an opponent appears, just as
+	// NPCs do. Leave manual player movement and scripted escorts alone.
+	if ( pSoldier->bTeam != OUR_TEAM || WebPlayerControlledByAI(pSoldier) )
 	{
 		if ( pSoldier->ubQuoteRecord == 0 && !gTacticalStatus.fAutoBandageMode && !(pSoldier->bNeutral && gTacticalStatus.uiFlags & ENGAGED_IN_CONV) )
 		{
