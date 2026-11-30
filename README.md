@@ -38,7 +38,7 @@ how the native desktop engine was made to run in a browser tab.
 
 **Linux/macOS:** run `python3 play-local.py`. The build script installs missing compiler prerequisites via apt or Homebrew (on macOS, Apple Command Line Tools and Homebrew may need one-time setup), then installs the pinned Emscripten SDK and Rust nightly.
 
-Later launches reuse the compiled engine; source changes rebuild incrementally. To force compilation use `Play-JA2.cmd --build-engine` or `python3 play-local.py --build-engine`. `--bundle PATH` and `--engine-dir PATH` accept a compatible precompiled engine.
+Later launches skip compiler setup and compilation when engine inputs are unchanged. HTML/assets are installed only if their bytes differ. Source changes reuse Ninja and Cargo objects; preloaded data changes relink the engine. To explicitly check and rebuild outdated dependencies use `Play-JA2.cmd --build-engine` or `python3 play-local.py --build-engine`. `--bundle PATH` and `--engine-dir PATH` accept a compatible precompiled engine.
 
 The game stays at `http://localhost:8795/`, preserving existing browser saves and progression. For static hosting, add `--prepare-only` and publish `.ja2-local/site/` with the headers in [SELF_HOSTING.md](SELF_HOSTING.md). Production server deployment recipes are optional and unchanged.
 

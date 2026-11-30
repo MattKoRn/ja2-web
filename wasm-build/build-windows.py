@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import winreg
+from incremental import mirror, preload_stamp, copy_changed
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path(os.environ["LOCALAPPDATA"]) / "ja2-web-build"
@@ -120,8 +121,20 @@ def setup():
     ninja = require("ninja.exe", "Ninja-build.Ninja")
     visual_studio()
     rustup = require("rustup.exe", "Rustlang.Rustup")
-    run(rustup, "toolchain", "install", RUST_VERSION, "--profile", "minimal",
-        "--component", "rust-src", "--target", TARGET)
+    def installed(kind):
+        result = run(rustup, kind, "list", "--installed", "--toolchain", RUST_VERSION,
+                     stdout=subprocess.PIPE)
+        return result.stdout.decode("utf-8").splitlines()
+    probe = subprocess.run([rustup, "run", RUST_VERSION, "rustc", "--version"],
+                           env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if probe.returncode:
+        run(rustup, "toolchain", "install", RUST_VERSION, "--profile", "minimal",
+            "--component", "rust-src", "--target", TARGET)
+    else:
+        if "rust-src" not in installed("component"):
+            run(rustup, "component", "add", "rust-src", "--toolchain", RUST_VERSION)
+        if TARGET not in installed("target"):
+            run(rustup, "target", "add", TARGET, "--toolchain", RUST_VERSION)
     ENV["RUSTUP_TOOLCHAIN"] = RUST_VERSION
     ENV["RUSTFLAGS"] = "-Ctarget-feature=+atomics,+bulk-memory,+mutable-globals,+simd128"
     ENV["EMCC_CFLAGS"] = "-pthread -fexceptions -msimd128"
@@ -131,33 +144,14 @@ def setup():
         run(git, "clone", "--depth", "1", "https://github.com/emscripten-core/emsdk.git", sdk)
     if not (sdk / "upstream" / "emscripten" / "emcc.bat").is_file():
         run(sys.executable, sdk / "emsdk.py", "install", SDK_VERSION, cwd=sdk)
-    run(sys.executable, sdk / "emsdk.py", "activate", SDK_VERSION, cwd=sdk)
+    if not (sdk / ".emscripten").is_file():
+        run(sys.executable, sdk / "emsdk.py", "activate", SDK_VERSION, cwd=sdk)
     batch_environment(sdk, "call emsdk_env.bat")
     ENV["RUSTUP_TOOLCHAIN"] = RUST_VERSION
     toolchain = sdk / "upstream" / "emscripten" / "cmake" / "Modules" / "Platform" / "Emscripten.cmake"
     if not toolchain.is_file():
         raise RuntimeError("Emscripten CMake toolchain missing")
     return cmake, ninja, toolchain
-
-
-def mirror(work):
-    # Copy source only. Keep generated objects in the separate build directory.
-    # robocopy returns 0..7 for successful operations including changes.
-    exclusions = {"source-ja2": [str(ROOT / "source-ja2" / "assets" / "mods")],
-                  "fsroot": ["gamedata", "simplified-chinese-localization", "o-fortuna"]}
-    for name in ("source-ja2", "fsroot"):
-        source = ROOT / name
-        dest = work / name
-        dest.mkdir(parents=True, exist_ok=True)
-        result = subprocess.run(["robocopy", str(source), str(dest), "/MIR", "/XJ",
-                                 "/R:1", "/W:1", "/NFL", "/NDL", "/NJH", "/NJS",
-                                 "/XD", ".git", "target", "__pycache__", "build", "build-wasm",
-                                 *exclusions[name], *[str(p) for p in source.glob("build*") if p.is_dir()],
-                                 *(["/XF", "*.slf", "*.SLF"] if name == "fsroot" else [])],
-                                env=ENV)
-        if result.returncode >= 8:
-            raise RuntimeError("Source copy failed (robocopy exit %d)" % result.returncode)
-    (work / "source-ja2" / "assets" / "mods").mkdir(parents=True, exist_ok=True)
 
 
 def flags(work):
@@ -180,7 +174,8 @@ def build(output):
     key = hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
     work = CACHE / ("work-" + key)
     work.mkdir(parents=True, exist_ok=True)
-    mirror(work)
+    mirror(ROOT, work)
+    data_stamp = preload_stamp(work)
     build_dir = work / "build-wasm"
     common, link = flags(work)
     run(cmake, "-S", work / "source-ja2", "-B", build_dir, "-G", "Ninja",
@@ -189,7 +184,8 @@ def build(output):
         "-DCMAKE_BUILD_TYPE=Release", "-DWITH_UNITTESTS=OFF", "-DBUILD_LAUNCHER=OFF",
         "-DWITH_RUST_BINARIES=OFF", "-DWITH_EDITOR_SLF=OFF", "-DEXTRA_DATA_DIR=/game",
         "-DCMAKE_C_FLAGS=" + common, "-DCMAKE_CXX_FLAGS=" + common,
-        "-DJA2_WASM_LINK_FLAGS=" + link, "-DCMAKE_POLICY_VERSION_MINIMUM=3.5")
+        "-DJA2_WASM_LINK_FLAGS=" + link, "-DJA2_PRELOAD_STAMP=" + data_stamp.as_posix(),
+        "-DCMAKE_POLICY_VERSION_MINIMUM=3.5")
     run(cmake, "--build", build_dir, "--target", "ja2", "--parallel",
         os.environ.get("JA2_BUILD_JOBS", "4"))
     names = ("ja2.js", "ja2.wasm", "ja2.data")
@@ -202,7 +198,7 @@ def build(output):
             raise RuntimeError("Invalid WebAssembly output")
     output.mkdir(parents=True, exist_ok=True)
     for name in names:
-        shutil.copyfile(build_dir / name, output / name)
+        copy_changed(build_dir / name, output / name)
     print("Compatible native Windows engine compiled successfully.", flush=True)
 
 

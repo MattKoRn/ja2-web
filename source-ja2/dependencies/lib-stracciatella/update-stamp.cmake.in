@@ -11,8 +11,8 @@ list(FILTER sources EXCLUDE REGEX ".*/target/.*$")
 # create new stamp
 set(new_stamp "")
 foreach (source IN ITEMS ${sources})
-    file(TIMESTAMP "${source}" timestamp)
-    set(new_stamp "${new_stamp}${timestamp};${source}\n")
+    file(SHA256 "${source}" hash)
+    set(new_stamp "${new_stamp}${hash};${source}\n")
 endforeach()
 
 # read old stamp

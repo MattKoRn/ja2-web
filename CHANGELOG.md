@@ -6,6 +6,8 @@ port changes below.
 
 ## [Unreleased]
 
+- Incremental local updates: skip unchanged tools and engine builds, preserve unchanged source and installed file timestamps, rebuild affected Ninja/Cargo dependencies only, and relink/version data-only changes.
+
 - Compile WASM directly on Windows with native Emscripten, Rust MSVC, CMake and Ninja; remove the WSL/Ubuntu requirement from the local launcher.
 
 - Replace local Docker compilation and installers with a pinned native/WSL build, toolchain setup and incremental source-keyed caching. Keep existing localhost saves and optional production deployment files.
