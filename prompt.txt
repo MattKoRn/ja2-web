@@ -1,0 +1,7 @@
+Code the next 5 highest priorities:
+
+1. Auto-Combat
+2. Auto-Camera
+3. Upgrades
+4. Offline Progress
+5. Bug fixes, balance changes and polish
