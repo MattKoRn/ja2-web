@@ -1,3 +1,4 @@
+#include "WebProgression.h"
 #include "Soldier_Create.h"
 #include "ItemModel.h"
 #include "Overhead.h"
@@ -430,6 +431,40 @@ try
 			break;
 	}
 
+#ifdef __EMSCRIPTEN__
+	// Temporary soldier-instance attributes, not permanent named NPC profiles.
+	// Preserve quest characters, civilians, creatures and vehicle special stats.
+	if (profile == NO_PROFILE && (team_id == ENEMY_TEAM || team_id == MILITIA_TEAM) &&
+		!(s->uiStatusFlags & SOLDIER_VEHICLE) && !TANK(s))
+	{
+		int sum = 0, count = 0;
+		FOR_EACH_IN_TEAM(merc, OUR_TEAM)
+		{
+			if (merc->bLife <= 0 || merc->uiStatusFlags & SOLDIER_VEHICLE) continue;
+			sum += (merc->bMarksmanship + merc->bAgility + merc->bDexterity + merc->bStrength +
+				merc->bWisdom + merc->bLeadership + merc->bMedical + merc->bMechanical) / 8;
+			++count;
+		}
+		if (count)
+		{
+			int bonus = 0;
+			for (int i = 2; i < 10; ++i) bonus += WebUpgradeEffect(i);
+			const int average = std::clamp(sum / count + bonus / 8, 20, 100);
+			auto scale = [average](int original) -> INT8 {
+				return static_cast<INT8>(std::clamp((original + average) / 2 + int(Random(31)) - 15, 1, 100));
+			};
+			s->bMarksmanship = scale(s->bMarksmanship);
+			s->bAgility = scale(s->bAgility);
+			s->bDexterity = scale(s->bDexterity);
+			s->bStrength = scale(s->bStrength);
+			s->bWisdom = scale(s->bWisdom);
+			s->bLeadership = scale(s->bLeadership);
+			s->bMedical = scale(s->bMedical);
+			s->bMechanical = scale(s->bMechanical);
+			s->bExplosive = scale(s->bExplosive);
+		}
+	}
+#endif
 	OnSoldierCreated(s);
 
 	if (guiCurrentScreen == AUTORESOLVE_SCREEN)

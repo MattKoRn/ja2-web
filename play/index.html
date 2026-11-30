@@ -25,6 +25,24 @@
      sizes the canvas inside it per screen (native tactical vs. zoomed-to-fill UI). */
   #wrap{position:relative;width:100vw;height:100vh;overflow:hidden}
   canvas{outline:none;display:block;position:absolute;left:0;top:0;image-rendering:auto}
+
+  #upgrade-open{position:fixed;left:8px;top:8px;z-index:91}
+  #upgrade-chat{position:fixed;left:8px;bottom:16%;z-index:92;max-width:75vw;background:#14130fe8;color:#e9d59b;padding:8px 12px;pointer-events:none;border-left:3px solid #c9a54a;font:14px system-ui}
+  .up-overlay[hidden],#upgrade-open[hidden],#upgrade-chat[hidden]{display:none}
+  .up-overlay{position:fixed;inset:0;z-index:9500;background:#000b;display:flex;align-items:center;justify-content:center;padding:12px;color:#e9e1c9;font:14px/1.4 system-ui}
+  #offline-overlay{z-index:9501}
+  .up-panel{box-sizing:border-box;width:min(760px,100%);max-height:94vh;overflow:auto;padding:20px;border:1px solid #a89460;border-radius:6px;background:#171710;box-shadow:0 12px 50px #000}
+  .up-panel header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .up-panel h2,.up-panel h3{color:#e6c875;margin:4px 0 10px}
+  .up-panel button,#upgrade-open{background:#25251c;border:1px solid #a89460;color:#f1e4bd;border-radius:4px;padding:6px 10px;cursor:pointer}
+  .up-panel button[aria-pressed=true]{background:#c9a54a;color:#14130f}
+  .up-panel nav,.up-controls{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+  .up-row{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 4px;border-bottom:1px solid #494536}
+  .up-row small{grid-column:1/-1;color:#b8b19b}
+  #upgrade-log{max-height:110px;overflow:auto;white-space:pre-wrap;color:#c9d7a4}
+  #upgrade-warning{color:#f8b59a}
+  #offline-list{max-height:42vh;overflow:auto}
+
   #fps{position:fixed;right:8px;top:46px;color:#4a4;font:12px monospace;opacity:.7;display:none;pointer-events:none}
   #fullscreen-controls{position:fixed;top:8px;right:8px;z-index:90;text-align:right}
   #fullscreen-toggle{border:1px solid #a89460;border-radius:4px;background:#15140f;color:#f1e4bd;padding:6px 10px;font:13px system-ui,sans-serif;cursor:pointer;opacity:.75}
@@ -255,6 +273,268 @@
   </div>
 </div>
 <div id="fps"></div>
+<button id="upgrade-open" type="button" hidden>Upgrades [F8]</button>
+<div id="upgrade-chat" role="status" aria-live="polite" hidden></div>
+<div id="upgrades-overlay" class="up-overlay" hidden>
+  <section class="up-panel" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
+    <header><h2 id="upgrade-title">Campaign Upgrades</h2><button id="upgrade-close" type="button">Close [F8]</button></header>
+    <p id="upgrade-summary"></p><p id="upgrade-warning" role="alert"></p>
+    <div class="up-controls"><label><input id="upgrade-auto" type="checkbox"> AI controls my side</label><label><input id="upgrade-camera" type="checkbox"> Friendly auto-camera</label></div>
+    <nav id="upgrade-tabs" aria-label="Upgrade tabs"></nav><nav id="upgrade-subtabs" aria-label="Upgrade subtabs"></nav>
+    <p id="upgrade-effect"></p><div id="upgrade-list"></div>
+    <p>Levels persist across new campaigns. Upgrades drop from hostile kills and time away. Mobility is capped; combat effects are bounded by engine limits.</p>
+    <h3>Drop chat</h3><pre id="upgrade-log" aria-live="polite"></pre>
+  </section>
+</div>
+<div id="offline-overlay" class="up-overlay" hidden>
+  <section class="up-panel" role="dialog" aria-modal="true" aria-labelledby="offline-title">
+    <h2 id="offline-title">Offline progress</h2><p>Time away: <strong id="offline-time"></strong></p>
+    <h3 id="offline-total"></h3><ul id="offline-list"></ul>
+    <p>Rewards have already been saved to your permanent upgrades.</p><button id="offline-close" type="button">Dismiss and resume</button>
+  </section>
+</div>
+<script>
+
+/* WEB_PROGRESSION_CORE_BEGIN */
+const upgradeCatalog = [["Combat","Firepower",["Stopping Power","Heavy Rounds","Weapon Mastery","Precision Impact","Devastator"]],["Combat","Protection",["Field Armor","Impact Padding","Battle Hardened","Trauma Shield","Iron Resolve"]],["Combat","Accuracy",["Steady Aim","Sight Picture","Trigger Control","Sharpshooter","Deadeye"]],["Combat","Handling",["Quick Hands","Fine Control","Reload Discipline","Weapon Handling","Expert Dexterity"]],["Combat","Mobility",["Footwork","Combat Stamina","Evasion Training","Field Mobility","Rapid Response"]],["Support","Strength",["Conditioning","Load Bearing","Power Training","Iron Grip","Peak Strength"]],["Support","Wisdom",["Situational Learning","Field Studies","Combat Analysis","Tactical Insight","Veteran Knowledge"]],["Support","Leadership",["Command Presence","Squad Cohesion","Inspiration","Battle Leadership","Field Commander"]],["Support","Medicine",["First Aid","Trauma Training","Field Surgeon","Medical Research","Combat Medic"]],["Support","Engineering",["Tool Training","Demolitions","Field Repair","Ordnance Expert","Master Engineer"]]].flatMap(([tab,sub,names],group) =>
+  names.map((name,tier)=>({name,tab,sub,group,weight:tier+1,cap:group===4?20n:null})));
+const DROP_MS=600000, SAVE_KEY='ja2-web-progression-v1';
+function formatUpgradeNumber(n){
+  n=BigInt(n);
+  const sign=n<0n?'-':'';
+  const s=(n<0n?-n:n).toString(), group=Math.floor((s.length-1)/3);
+  if(!group)return sign+s;
+  let suffix=['','K','M','B','T','Qa','Qi','Sx','Sp','Oc','No','Dc'][group];
+  if(!suffix){
+    let i=group-12, letters='';
+    do {letters=String.fromCharCode(97+i%26)+letters;i=Math.floor(i/26)-1;} while(i>=0);
+    suffix='~'+letters;
+  }
+  const lead=s.length-group*3, fraction=s.slice(lead,lead+2).replace(/0+$/,'');
+  return sign+s.slice(0,lead)+(fraction?'.'+fraction:'')+suffix;
+}
+function formatAway(ms){
+  let s=Math.floor(Math.max(0,ms)/1000);
+  const days=Math.floor(s/86400);s%=86400;
+  const hours=Math.floor(s/3600);s%=3600;
+  const minutes=Math.floor(s/60);s%=60;
+  return days+'d '+hours+'h '+minutes+'m '+s+'s';
+}
+function freshProgress(now){
+  return {levels:upgradeCatalog.map(()=> '0'),lastSeen:now,auto:true,camera:true,
+    offlineRemainder:Math.floor(Math.random()*DROP_MS),pending:null,log:[]};
+}
+function loadProgress(raw,now){
+  const base=freshProgress(now);
+  try {
+    const x=JSON.parse(raw);
+    if(!x||!Array.isArray(x.levels)||x.levels.length!==50)return base;
+    base.levels=x.levels.map((n,i)=>{
+      if(typeof n!=='string'||!/^\d+$/.test(n))return '0';
+      const v=BigInt(n),cap=upgradeCatalog[i].cap;
+      return (cap!==null&&v>cap?cap:v).toString();
+    });
+    if(Number.isSafeInteger(x.lastSeen)&&x.lastSeen>=0)base.lastSeen=Math.min(now,x.lastSeen);
+    if(Number.isSafeInteger(x.offlineRemainder)&&x.offlineRemainder>=0&&x.offlineRemainder<DROP_MS)base.offlineRemainder=x.offlineRemainder;
+    base.auto=x.auto!==false;base.camera=x.camera!==false;
+    if(x.pending&&Number.isFinite(x.pending.ms)&&x.pending.ms>=0&&Array.isArray(x.pending.counts)&&x.pending.counts.length===50&&x.pending.counts.every(n=>typeof n==='string'&&/^\d+$/.test(n)))base.pending=x.pending;
+    if(Array.isArray(x.log))base.log=x.log.filter(s=>typeof s==='string').slice(-30);
+  }catch(e){}
+  return base;
+}
+function availableUpgrades(state){
+  return upgradeCatalog.map((u,i)=>i).filter(i=>upgradeCatalog[i].cap===null||BigInt(state.levels[i])<upgradeCatalog[i].cap);
+}
+function addUpgrade(state,i,n){
+  const u=upgradeCatalog[i],old=BigInt(state.levels[i]);
+  let next=old+n;
+  if(u.cap!==null&&next>u.cap)next=u.cap;
+  state.levels[i]=next.toString();
+  return next-old;
+}
+// Bulk grant without an elapsed-time cap or a loop proportional to years away.
+// Random remainder is allocated individually; full batches are balanced across
+// eligible upgrades, so extremely long absences remain inexpensive.
+function distributeDrops(state,count,rng=Math.random){
+  const counts=upgradeCatalog.map(()=>0n);
+  let remaining=BigInt(count);
+  while(remaining>0n){
+    const eligible=availableUpgrades(state);
+    if(!eligible.length)break;
+    const batch=remaining/BigInt(eligible.length);
+    if(batch>0n){
+      for(const i of eligible){
+        const granted=addUpgrade(state,i,batch);
+        counts[i]+=granted;remaining-=granted;
+      }
+    }else{
+      const i=eligible[Math.floor(rng()*eligible.length)];
+      const granted=addUpgrade(state,i,1n);
+      counts[i]+=granted;remaining-=granted;
+    }
+  }
+  return counts;
+}
+function offlineClaim(state,now){
+  const elapsed=Math.max(0,now-state.lastSeen);
+  state.lastSeen=now;
+  if(elapsed<1000)return null;
+  const total=elapsed+state.offlineRemainder;
+  const count=Math.floor(total/DROP_MS);
+  state.offlineRemainder=total%DROP_MS;
+  const counts=distributeDrops(state,BigInt(count));
+  const old=state.pending;
+  state.pending={ms:elapsed+(old?old.ms:0),counts:counts.map((n,i)=>(n+(old?BigInt(old.counts[i]):0n)).toString())};
+  return counts;
+}
+function weightedEffects(state){
+  const groups=Array(10).fill(0n);
+  upgradeCatalog.forEach((u,i)=>groups[u.group]+=BigInt(state.levels[i])*BigInt(u.weight));
+  // Engine fields have fixed integer widths. Levels are arbitrary precision;
+  // use a diminishing-return curve and bounded, safe engine values.
+  return groups.map((n,i)=>{
+    const x=Math.log1p(Number(n));
+    if(i===0)return Math.min(3000,Math.floor(x*120));
+    if(i===1)return Math.min(750,Math.floor(x*45));
+    return Math.min(i===4?15:60,Math.floor(x*4));
+  });
+}
+/* WEB_PROGRESSION_CORE_END */
+(function(){
+  const $=id=>document.getElementById(id);
+  let state,ready=false,modal='',storageOK=true,tab='Combat',sub='Firepower';
+  let effects=Array(10).fill(0),combatMS=0,lastTick=performance.now(),lastKill=0;
+  const labels=['Damage bonus','Damage resistance','Marksmanship','Dexterity','Agility','Strength','Wisdom','Leadership','Medical','Mechanical / explosives'];
+  function persist(){
+    try{localStorage.setItem(SAVE_KEY,JSON.stringify(state));}
+    catch(e){storageOK=false;$('upgrade-warning').textContent='Browser storage is unavailable. Progress cannot be saved.';}
+  }
+  function refreshEffects(){effects=weightedEffects(state);}
+  function chat(message){
+    state.log.push(message);state.log=state.log.slice(-30);
+    $('upgrade-chat').textContent=message;
+    $('upgrade-chat').hidden=false;
+    $('upgrade-log').textContent=state.log.join('\n');
+    clearTimeout(chat.timer);
+    chat.timer=setTimeout(()=>$('upgrade-chat').hidden=true,6500);
+  }
+  function show(kind){
+    modal=kind;
+    $('upgrades-overlay').hidden=kind!=='upgrades';
+    $('offline-overlay').hidden=kind!=='offline';
+    $('canvas').blur();
+    if(!kind)$('canvas').focus({preventScroll:true});
+  }
+  function render(){
+    $('upgrade-summary').textContent='Total levels: '+formatUpgradeNumber(state.levels.reduce((a,n)=>a+BigInt(n),0n))+' • '+availableUpgrades(state).length+' available upgrades';
+    $('upgrade-auto').checked=state.auto;
+    $('upgrade-camera').checked=state.camera;
+    $('upgrade-tabs').replaceChildren();
+    for(const t of ['Combat','Support']){
+      const b=document.createElement('button');b.textContent=t;b.setAttribute('aria-pressed',String(t===tab));
+      b.onclick=()=>{tab=t;sub=upgradeCatalog.find(u=>u.tab===t).sub;render();};
+      $('upgrade-tabs').append(b);
+    }
+    $('upgrade-subtabs').replaceChildren();
+    for(const name of [...new Set(upgradeCatalog.filter(u=>u.tab===tab).map(u=>u.sub))]){
+      const b=document.createElement('button');b.textContent=name;b.setAttribute('aria-pressed',String(name===sub));
+      b.onclick=()=>{sub=name;render();};$('upgrade-subtabs').append(b);
+    }
+    $('upgrade-list').replaceChildren();
+    upgradeCatalog.forEach((u,i)=>{
+      if(u.tab!==tab||u.sub!==sub)return;
+      const row=document.createElement('div');row.className='up-row';
+      const name=document.createElement('strong');name.textContent=u.name;
+      const level=document.createElement('span');level.textContent='Lv '+formatUpgradeNumber(state.levels[i])+(u.cap!==null?' / '+u.cap:' / ∞');
+      const desc=document.createElement('small');desc.textContent=labels[u.group]+' • potency '+u.weight+' per level';
+      row.append(name,level,desc);$('upgrade-list').append(row);
+    });
+    const group=upgradeCatalog.find(u=>u.tab===tab&&u.sub===sub).group;
+    $('upgrade-effect').textContent='Combined effect: '+labels[group]+' +'+(group<2?(effects[group]/10).toFixed(1)+'%':effects[group]+' points');
+    $('upgrade-log').textContent=state.log.join('\n')||'No drops yet.';
+  }
+  function renderOffline(){
+    const p=state.pending;if(!p)return;
+    $('offline-time').textContent=formatAway(p.ms);
+    $('offline-total').textContent=formatUpgradeNumber(p.counts.reduce((a,n)=>a+BigInt(n),0n))+' upgrade levels earned';
+    $('offline-list').replaceChildren();
+    p.counts.forEach((n,i)=>{if(BigInt(n)===0n)return;const li=document.createElement('li');li.textContent=upgradeCatalog[i].name+' +'+formatUpgradeNumber(n);$('offline-list').append(li);});
+    show('offline');
+    $('offline-close').focus();
+  }
+  function claim(now){
+    const counts=offlineClaim(state,now);
+    if(counts){
+      refreshEffects();
+      counts.forEach((n,i)=>{if(n)chat('Offline upgrade: '+upgradeCatalog[i].name+' +'+formatUpgradeNumber(n));});
+    }
+    persist();
+    if(state.pending)renderOffline();
+  }
+  function toggle(){
+    if(!ready||modal==='offline')return;
+    if(modal==='upgrades')show('');
+    else {render();show('upgrades');$('upgrade-close').focus();}
+  }
+  window.__ja2ProgressReady=function(){
+    if(ready)return;
+    let raw=null;try{raw=localStorage.getItem(SAVE_KEY);}catch(e){storageOK=false;}
+    state=loadProgress(raw,Date.now());ready=true;refreshEffects();
+    $('upgrade-open').hidden=false;
+    claim(Date.now());
+    if(!storageOK)$('upgrade-warning').textContent='Browser storage is unavailable.';
+  };
+  window.__ja2ProgressPaused=()=>ready&&(!!modal||document.hidden);
+  window.__ja2AutoPlay=()=>ready&&state.auto;
+  window.__ja2AutoCamera=()=>ready&&state.camera;
+  window.__ja2UpgradeEffect=i=>effects[i]||0;
+  window.__ja2ProgressTick=inCombat=>{
+    const now=performance.now(),dt=Math.max(0,Math.min(1000,now-lastTick));lastTick=now;
+    if(ready&&!document.hidden&&!modal&&inCombat)combatMS+=dt;
+  };
+  window.__ja2UpgradeKill=function(){
+    if(!ready)return 0;
+    const elapsed=Math.max(6000,combatMS-lastKill);lastKill=combatMS;
+    if(Math.random()>=-Math.expm1(-elapsed/DROP_MS))return 0;
+    const counts=distributeDrops(state,1n);
+    const i=counts.findIndex(n=>n>0n);
+    if(i<0)return 0;
+    refreshEffects();chat('Upgrade dropped: '+upgradeCatalog[i].name+' • Lv '+formatUpgradeNumber(state.levels[i]));
+    state.lastSeen=Date.now();persist();return 1;
+  };
+  $('upgrade-open').onclick=toggle;
+  $('upgrade-close').onclick=()=>show('');
+  $('offline-close').onclick=()=>{state.pending=null;state.lastSeen=Date.now();persist();show('');};
+  $('upgrade-auto').onchange=e=>{state.auto=e.target.checked;persist();};
+  $('upgrade-camera').onchange=e=>{state.camera=e.target.checked;persist();};
+  // Capture the hotkey before SDL's keyboard listeners; the offline popup can
+  // only be dismissed by its explicit button.
+  window.addEventListener('keydown',e=>{
+    if(e.code==='F8'&&ready){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)toggle();return;}
+    if(modal&&e.code==='Escape'){e.preventDefault();e.stopImmediatePropagation();return;}
+    if(modal&&!e.target.closest?.('.up-overlay'))e.stopImmediatePropagation();
+  },true);
+  window.addEventListener('keyup',e=>{
+    if(e.code==='F8'||(modal&&!e.target.closest?.('.up-overlay'))){e.stopImmediatePropagation();if(e.code==='F8')e.preventDefault();}
+  },true);
+  for(const id of ['upgrades-overlay','offline-overlay'])for(const type of ['keydown','keyup'])
+    $(id).addEventListener(type,e=>e.stopPropagation());
+  for(const id of ['upgrades-overlay','offline-overlay','upgrade-open']){
+    for(const type of ['mousedown','mouseup','mousemove','touchstart','touchend','wheel','click']){
+      $(id).addEventListener(type,e=>e.stopPropagation());
+    }
+  }
+  setInterval(()=>{if(ready&&!document.hidden){state.lastSeen=Date.now();persist();}},5000);
+  document.addEventListener('visibilitychange',()=>{
+    if(!ready)return;
+    if(document.hidden){state.lastSeen=Date.now();persist();}
+    else {lastTick=performance.now();claim(Date.now());}
+  });
+  window.addEventListener('pagehide',()=>{if(ready&&!document.hidden){state.lastSeen=Date.now();persist();}});
+})();
+
+</script>
+
 <div id="fullscreen-controls" hidden>
   <button id="fullscreen-toggle" type="button" aria-pressed="false">Fullscreen</button>
   <div id="fullscreen-message" role="status"></div>
@@ -1376,6 +1656,7 @@ function startPump(targetFPS){
 // only then is it safe to pump. If main() bails early we show its error.
 Module.onGameReady = function(targetFPS){
   window.__ja2Booted = true;
+  window.__ja2ProgressReady();
   startPump(targetFPS);
   document.getElementById('fullscreen-controls').hidden = false;
   updateFullscreen();

@@ -1,3 +1,4 @@
+#include "WebProgression.h"
 #include "Soldier_Control.h"
 #include "AI.h"
 #include "Animation_Cache.h"
@@ -5431,6 +5432,14 @@ UINT8 SoldierTakeDamage(SOLDIERTYPE* const pSoldier, INT16 sLifeDeduct, INT16 sB
 	UINT8 ubBlood;
 
 
+	// Permille modifiers are bounded to keep damage in the original engine range.
+	if (sLifeDeduct > 0 && attacker && !pSoldier->bNeutral && attacker->bSide != pSoldier->bSide)
+	{
+		if (attacker->bTeam == OUR_TEAM && WebUpgradeEffect(0) > 0)
+			sLifeDeduct = static_cast<INT16>(std::min(100, int(sLifeDeduct) * (1000 + WebUpgradeEffect(0)) / 1000));
+		if (pSoldier->bTeam == OUR_TEAM)
+			sLifeDeduct = static_cast<INT16>(std::max(1, int(sLifeDeduct) * (1000 - WebUpgradeEffect(1)) / 1000));
+	}
 	pSoldier->ubLastDamageReason = ubReason;
 
 

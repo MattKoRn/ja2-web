@@ -15,6 +15,9 @@
 #include "UILayout.h"
 #include "GameRes.h"
 #include "GameMode.h"
+#include "Overhead.h"
+#include "Timer_Control.h"
+#include "TeamTurns.h"
 
 #include "DefaultContentManager.h"
 #include "GameInstance.h"
@@ -170,9 +173,21 @@ static void HandleSDLEvent(SDL_Event& event)
 // at up to 60Hz. Each call drains SDL events and runs one game cycle. Avoid a
 // second deadline here: vsync jitter would otherwise cause dropped frames.
 extern void UpdateJA2Clock();
+extern void SetWebModalClockPaused(bool);
+extern void WebAutoPlayTick();
 
 extern "C" EMSCRIPTEN_KEEPALIVE void ja2_pump_frame()
 {
+	const bool modal = EM_ASM_INT({ return window.__ja2ProgressPaused && window.__ja2ProgressPaused() ? 1 : 0; }) != 0;
+	SetWebModalClockPaused(modal);
+	EM_ASM({ if (window.__ja2ProgressTick) window.__ja2ProgressTick($0); }, (gTacticalStatus.uiFlags & INCOMBAT) != 0);
+	if (modal)
+	{
+		// Do not queue clicks/keys made on the modal for later gameplay.
+		SDL_Event discarded;
+		while (SDL_PollEvent(&discarded)) {}
+		return;
+	}
 	UpdateJA2Clock();
 
 	SDL_Event event;
@@ -183,6 +198,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void ja2_pump_frame()
 
 	if (s_doGameCycles)
 	{
+		WebAutoPlayTick();
 		FPS::GameLoopPtr();
 	}
 

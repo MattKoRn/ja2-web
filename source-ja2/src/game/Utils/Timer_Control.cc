@@ -60,8 +60,19 @@ extern std::uint32_t guiPotCharPathBaseTime;
 // then the game time was unfrozen.
 static ReferenceClock::time_point gLastUpdate;
 
+#ifdef __EMSCRIPTEN__
+static bool webModalClockPaused = false;
+void SetWebModalClockPaused(bool paused)
+{
+	if (webModalClockPaused != paused) gLastUpdate = ReferenceClock::now();
+	webModalClockPaused = paused;
+}
+#endif
 void UpdateJA2Clock()
 {
+#ifdef __EMSCRIPTEN__
+	if (webModalClockPaused) return;
+#endif
 	if (gfPauseClock) return;
 
 	auto const now{ ReferenceClock::now() };

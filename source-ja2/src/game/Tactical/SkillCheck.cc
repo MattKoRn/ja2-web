@@ -1,3 +1,4 @@
+#include "WebProgression.h"
 #include "SkillCheck.h"
 #include "Soldier_Profile.h"
 #include "Random.h"
@@ -23,13 +24,13 @@ INT8 EffectiveStrength(const SOLDIERTYPE* s)
 	// ATE: Make sure at least 2...
 	iEffStrength = std::max(iEffStrength, 2);
 
-	return( (INT8) iEffStrength );
+	return WebEffectiveStat(s, 5, iEffStrength);
 }
 
 
 INT8 EffectiveWisdom(const SOLDIERTYPE* s)
 {
-	return EffectStatForBeingDrunk(s, s->bWisdom);
+	return WebEffectiveStat(s, 6, EffectStatForBeingDrunk(s, s->bWisdom));
 }
 
 
@@ -41,25 +42,25 @@ INT8 EffectiveAgility(const SOLDIERTYPE* s)
 		iEffAgility = (iEffAgility * 100) / s->sWeightCarriedAtTurnStart;
 	}
 
-	return( (INT8) iEffAgility );
+	return WebEffectiveStat(s, 4, iEffAgility);
 }
 
 
 INT8 EffectiveMechanical(const SOLDIERTYPE* s)
 {
-	return EffectStatForBeingDrunk(s, s->bMechanical);
+	return WebEffectiveStat(s, 9, EffectStatForBeingDrunk(s, s->bMechanical));
 }
 
 
 INT8 EffectiveExplosive(const SOLDIERTYPE* s)
 {
-	return EffectStatForBeingDrunk(s, s->bExplosive);
+	return WebEffectiveStat(s, 9, EffectStatForBeingDrunk(s, s->bExplosive));
 }
 
 
 INT8 EffectiveMedical(const SOLDIERTYPE* s)
 {
-	return EffectStatForBeingDrunk(s, s->bMedical);
+	return WebEffectiveStat(s, 8, EffectStatForBeingDrunk(s, s->bMedical));
 }
 
 
@@ -78,7 +79,7 @@ INT8 EffectiveLeadership(const SOLDIERTYPE* s)
 		iEffLeadership = ( iEffLeadership * 120 / 100 );
 	}
 
-	return( (INT8) iEffLeadership );
+	return WebEffectiveStat(s, 7, iEffLeadership);
 }
 
 
@@ -129,7 +130,7 @@ INT8 EffectiveMarksmanship(const SOLDIERTYPE* s)
 
 	iEffMarksmanship = EffectStatForBeingDrunk(s, iEffMarksmanship);
 
-	return( (INT8) iEffMarksmanship );
+	return WebEffectiveStat(s, 2, iEffMarksmanship);
 }
 
 
@@ -141,7 +142,7 @@ INT8 EffectiveDexterity(const SOLDIERTYPE* s)
 
 	iEffDexterity = EffectStatForBeingDrunk(s, iEffDexterity);
 
-	return( (INT8) iEffDexterity );
+	return WebEffectiveStat(s, 3, iEffDexterity);
 }
 
 

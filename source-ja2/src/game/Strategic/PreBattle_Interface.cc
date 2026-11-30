@@ -950,6 +950,15 @@ void RenderPreBattleInterface()
 
 static void AutoResolveBattleCallback(GUI_BUTTON* btn, UINT32 reason)
 {
+#ifdef __EMSCRIPTEN__
+	// A normal player battle must be played in the tactical engine. Militia-only
+	// encounters still need the original strategic resolver.
+	if (guiNumInvolved > 0)
+	{
+		GoToSectorCallback(iPBButton[1], reason);
+		return;
+	}
+#endif
 	if( !gfIgnoreAllInput )
 	{
 		if( reason & MSYS_CALLBACK_REASON_POINTER_UP )

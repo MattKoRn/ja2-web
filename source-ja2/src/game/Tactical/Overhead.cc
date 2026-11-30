@@ -1,3 +1,4 @@
+#include "WebProgression.h"
 #include "AI.h"
 #include "Animation_Control.h"
 #include "Animation_Data.h"
@@ -1443,7 +1444,7 @@ BOOLEAN HandleGotoNewGridNo(SOLDIERTYPE* pSoldier, BOOLEAN* pfKeepMoving, BOOLEA
 		InteractWithOpenableStruct(*pSoldier, *pStructure, bDirection);
 
 		// One needs to walk after....
-		if (pSoldier->bTeam != OUR_TEAM || gTacticalStatus.fAutoBandageMode || pSoldier->uiStatusFlags & SOLDIER_PCUNDERAICONTROL)
+		if (pSoldier->bTeam != OUR_TEAM || gTacticalStatus.fAutoBandageMode || pSoldier->uiStatusFlags & SOLDIER_PCUNDERAICONTROL || (WebAutoPlay() && (pSoldier->uiStatusFlags & SOLDIER_UNDERAICONTROL)))
 		{
 			pSoldier->bEndDoorOpenCode     = 1;
 			pSoldier->sEndDoorOpenCodeData = sDoorGridNo;
@@ -2155,6 +2156,11 @@ void SelectSoldier(SOLDIERTYPE* const s, const SelSoldierFlags flags)
 
 void LocateSoldier(SOLDIERTYPE* s, BOOLEAN fSetLocator)
 {
+	if (WebFriendlyCameraActive())
+	{
+		if (s && s->bTeam == OUR_TEAM) SlideTo(s, fSetLocator);
+		return;
+	}
 	//if (!bCenter && SoldierOnScreen(s)) return;
 
 	// do we need to move the screen?
@@ -2183,6 +2189,7 @@ void LocateSoldier(SOLDIERTYPE* s, BOOLEAN fSetLocator)
 
 void InternalLocateGridNo(UINT16 sGridNo, BOOLEAN fForce)
 {
+	if (WebFriendlyCameraActive()) return;
 	INT16 sNewCenterWorldX;
 	INT16 sNewCenterWorldY;
 	ConvertGridNoToCenterCellXY(sGridNo, &sNewCenterWorldX, &sNewCenterWorldY);
@@ -2202,6 +2209,7 @@ void LocateGridNo(UINT16 sGridNo)
 
 void SlideTo(SOLDIERTYPE* const tgt, const BOOLEAN fSetLocator)
 {
+	if (!tgt || (WebFriendlyCameraActive() && tgt->bTeam != OUR_TEAM)) return;
 	if (fSetLocator == SETANDREMOVEPREVIOUSLOCATOR)
 	{
 		FOR_EACH_SOLDIER(s)
@@ -2230,6 +2238,7 @@ void SlideTo(SOLDIERTYPE* const tgt, const BOOLEAN fSetLocator)
 
 void SlideToLocation(const INT16 sDestGridNo)
 {
+	if (WebFriendlyCameraActive()) return;
 	if (sDestGridNo == NOWHERE) return;
 
 	// FIRST CHECK IF WE ARE ON SCREEN
@@ -2341,12 +2350,18 @@ void HandlePlayerTeamMemberDeath(SOLDIERTYPE* pSoldier)
 
 void HandleNPCTeamMemberDeath(SOLDIERTYPE* const pSoldierOld)
 {
+	const bool firstDeath = !(pSoldierOld->uiStatusFlags & SOLDIER_DEAD);
 	pSoldierOld->uiStatusFlags |= SOLDIER_DEAD;
 	const INT8 bVisible = pSoldierOld->bVisible;
 
 	VerifyPublicOpplistDueToDeath(pSoldierOld);
 
 	SOLDIERTYPE* const killer = pSoldierOld->attacker;
+	if (firstDeath && killer && killer->bTeam == OUR_TEAM &&
+		!pSoldierOld->bNeutral && pSoldierOld->bSide != OUR_TEAM && WebUpgradeKill())
+	{
+		ScreenMsg(FONT_MCOLOR_LTYELLOW, MSG_INTERFACE, "Upgrade dropped! Open F8 to view your upgrades.");
+	}
 
 	if (pSoldierOld->ubProfile != NO_PROFILE)
 	{

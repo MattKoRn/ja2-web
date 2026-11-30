@@ -1,3 +1,4 @@
+#include "WebProgression.h"
 #include "LoadSaveData.h"
 #include "Timer_Control.h"
 #include "Types.h"
@@ -38,6 +39,9 @@
 #include "Debug.h"
 #include "Items.h"
 #include "Logger.h"
+#include "ScreenIDs.h"
+#include "JAScreens.h"
+#include "Interface_Dialogue.h"
 
 // for that single policy check :|
 #include "GamePolicy.h"
@@ -177,6 +181,44 @@ static void FreezeInterfaceForEnemyTurn(void)
 
 
 static void EndInterrupt(BOOLEAN fMarkInterruptOccurred);
+
+#ifdef __EMSCRIPTEN__
+// Called once per browser frame, including after interrupts and loaded saves.
+// The existing AI list owns sequencing and EndAIGuysTurn owns turn completion.
+void WebAutoPlayTick()
+{
+	if (guiCurrentScreen != GAME_SCREEN || !(gTacticalStatus.uiFlags & INCOMBAT)) return;
+	if (WebAutoCamera() && gTacticalStatus.ubCurrentTeam == OUR_TEAM)
+	{
+		SOLDIERTYPE* target = GetSelectedMan();
+		if (target && (!target->bInSector || target->bLife < OKLIFE || target->bTeam != OUR_TEAM)) target = nullptr;
+		FOR_EACH_IN_TEAM(s, OUR_TEAM)
+		{
+			if (!s->bInSector || s->bLife < OKLIFE) continue;
+			if (!target) target = s;
+			if (s->uiStatusFlags & SOLDIER_UNDERAICONTROL) { target = s; break; }
+		}
+		if (target) SlideTo(target, FALSE);
+	}
+	if (!WebAutoPlay() || gTacticalStatus.ubCurrentTeam != OUR_TEAM ||
+		gTacticalStatus.ubAttackBusyCount || gTacticalStatus.bBoxingState != NOT_BOXING ||
+		gfInTalkPanel || !DialogueQueueIsEmpty()) return;
+	FOR_EACH_IN_TEAM(s, OUR_TEAM)
+	{
+		if (s->bInSector && (s->uiStatusFlags & SOLDIER_UNDERAICONTROL)) return;
+	}
+	if (BuildAIListForTeam(OUR_TEAM))
+	{
+		if (SOLDIERTYPE* s = RemoveFirstAIListEntry())
+		{
+			FreezeInterfaceForEnemyTurn();
+			StartNPCAI(*s);
+			return;
+		}
+	}
+	EndTurn(ENEMY_TEAM);
+}
+#endif
 
 
 void EndTurn( UINT8 ubNextTeam )

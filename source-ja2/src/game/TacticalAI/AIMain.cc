@@ -1,3 +1,4 @@
+#include "WebProgression.h"
 #include "Handle_Doors.h"
 #include "Structure.h"
 #include "Timer_Control.h"
@@ -104,7 +105,8 @@ void HandleSoldierAI( SOLDIERTYPE *pSoldier )
 	{
 		// if we're in autobandage, or the AI control flag is set and the player has a quote record to perform, or is a boxer,
 		// let AI process this merc; otherwise abort
-		if ( !(gTacticalStatus.fAutoBandageMode) && !(pSoldier->uiStatusFlags & SOLDIER_PCUNDERAICONTROL && (pSoldier->ubQuoteRecord != 0 || pSoldier->uiStatusFlags & SOLDIER_BOXER) ) )
+		if ( !(gTacticalStatus.fAutoBandageMode) && !(pSoldier->uiStatusFlags & SOLDIER_PCUNDERAICONTROL && (pSoldier->ubQuoteRecord != 0 || pSoldier->uiStatusFlags & SOLDIER_BOXER) ) &&
+			!WebPlayerControlledByAI(pSoldier) )
 		{
 			// patch...
 			if ( pSoldier->fAIFlags & AI_HANDLE_EVERY_FRAME )
@@ -638,7 +640,8 @@ void StartNPCAI(SOLDIERTYPE& s)
 			// Skip locator for green friendly militia.
 			if (s.bTeam != MILITIA_TEAM || s.bSide != 0 || s.bAlertStatus != STATUS_GREEN)
 			{
-				LocateSoldier(&s, SETLOCATORFAST);
+				if (!WebFriendlyCameraActive()) LocateSoldier(&s, SETLOCATORFAST);
+				else if (s.bTeam == OUR_TEAM) SlideTo(&s, SETLOCATOR);
 			}
 		}
 
