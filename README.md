@@ -79,10 +79,11 @@ be backed up like any other file. Config and the game log persist in the browser
 (IndexedDB) and survive reloads. A themed loading screen shows real mount progress on
 the way in.
 
-The tactical (battle) screen renders at your full browser resolution - more of the
-sector is visible than the classic 640×480 - while the fixed-art screens (menu, laptop,
-A.I.M., strategic map) keep their original look. Add `?res=classic` to force
-640×480-everywhere.
+The menu and gameplay use the same classic 640×480 internal resolution by default.
+The game stretches to fill the entire browser viewport (including fullscreen), without
+black bars or clipped controls. Non-4:3 displays stretch the original proportions.
+Use `?res=window` for a larger browser-sized tactical framebuffer or `?res=WxH`
+for a specific resolution; `?res=classic` is equivalent to the default.
 
 **Jagged Alliance 2 game data is not included or distributed here.** You need your own
 legally-obtained copy to play. Vanilla JA2 (Gold) is what runs; expansions such as
