@@ -27,28 +27,9 @@ def check_loader(loader):
 
 
 def build_command():
-    script = ROOT / "wasm-build" / "build-local.sh"
-    if os.name != "nt":
-        return ["bash", str(script), str(SITE)]
-    try:
-        result = subprocess.run(["wsl.exe", "--list", "--quiet"],
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    except FileNotFoundError as exc:
-        raise ValueError("Install Ubuntu with wsl --install -d Ubuntu in an Administrator terminal, "
-                         "finish Ubuntu setup, then double-click Play-JA2.cmd.") from exc
-    raw = result.stdout
-    listing = raw.decode("utf-16-le" if b"\0" in raw else "utf-8-sig", errors="replace")
-    names = [line.strip().lstrip("\ufeff") for line in listing.splitlines()]
-    distros = [name for name in names if name.startswith("Ubuntu") or name == "Debian"]
-    if result.returncode or not distros:
-        raise ValueError("Install Ubuntu once with wsl --install -d Ubuntu in an "
-                         "Administrator terminal. Open Ubuntu and finish username/password "
-                         "setup before relaunching Play-JA2.cmd. Docker is not needed.")
-    distro = "Ubuntu" if "Ubuntu" in distros else distros[0]
-    return ["wsl.exe", "--distribution", distro, "--exec", "bash", "-c",
-            'set -e -o pipefail; script=$(wslpath -a "$1"); output=$(wslpath -a "$2"); '
-            'tr -d "\\r" < "$script" | bash -s -- "$output" "$(dirname "$script")/.."',
-            "ja2-build", str(script), str(SITE)]
+    if os.name == "nt":
+        return [sys.executable, str(ROOT / "wasm-build" / "build-windows.py"), str(SITE)]
+    return ["bash", str(ROOT / "wasm-build" / "build-local.sh"), str(SITE)]
 
 
 def stage_native_engine():
@@ -78,7 +59,7 @@ def engine_source_key():
                 for chunk in iter(lambda: f.read(1024 * 1024), b""):
                     digest.update(chunk)
             digest.update(b"\0")
-    digest.update(b"ja2-native-build-v1")
+    digest.update(b"ja2-native-build-v2")
     return digest.hexdigest()
 
 
@@ -94,8 +75,8 @@ def stage_cached_fork(force=False):
     try:
         stage_native_engine()
     except FileNotFoundError as exc:
-        raise ValueError("Build tool missing. On Windows install WSL Ubuntu; on Linux/macOS "
-                         "install bash and rerun the launcher.") from exc
+        raise ValueError("Build tool missing. On Windows make sure Windows Package Manager "
+                         "(winget) is available; on Linux/macOS install bash.") from exc
     cached.mkdir(parents=True, exist_ok=True)
     for name in ENGINE:
         shutil.copyfile(SITE / name, cached / name)

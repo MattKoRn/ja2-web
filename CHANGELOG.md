@@ -6,6 +6,8 @@ port changes below.
 
 ## [Unreleased]
 
+- Compile WASM directly on Windows with native Emscripten, Rust MSVC, CMake and Ninja; remove the WSL/Ubuntu requirement from the local launcher.
+
 - Replace local Docker compilation and installers with a pinned native/WSL build, toolchain setup and incremental source-keyed caching. Keep existing localhost saves and optional production deployment files.
 
 - Fix incompatible auto-combat engine: local launcher builds and caches the actual fork instead of downloading upstream; explicit WASM protocol handshake and build-time export check.

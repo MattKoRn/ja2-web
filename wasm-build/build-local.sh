@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the pinned fork without containers. Windows invokes this inside WSL.
+# Build the pinned fork without containers. Windows uses build-windows.py.
 set -eo pipefail
 src="$(cd "${2:-$(dirname "$0")/..}" && pwd)"
 out="$1"
@@ -43,7 +43,7 @@ case "$(uname -s)" in
       brew install cmake ninja pkg-config rsync
     fi
     ;;
-  *) echo "Build requires Linux, macOS or WSL Ubuntu." >&2; exit 1 ;;
+  *) echo "Build requires Linux or macOS." >&2; exit 1 ;;
 esac
 
 if ! command -v rustup >/dev/null; then
@@ -72,7 +72,7 @@ emcc --version
 rustup run "$rust" rustc --version
 export JA2_RUST_TOOLCHAIN="$rust"
 
-# Keep objects on the host filesystem (especially WSL, not /mnt/c).
+# Keep objects on the host filesystem.
 # Mirror source inputs only, excluding commercial game data and build caches.
 key="$(printf '%s' "$src" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:16])')"
 work="$HOME/.cache/ja2-web/work-$key"

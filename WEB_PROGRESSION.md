@@ -81,3 +81,8 @@ The local launcher no longer downloads the upstream Virtastic binary. It compile
 ## Native local build (supersedes the Docker launcher)
 
 The launcher and both local installers no longer use Docker. Windows builds inside WSL Ubuntu or Debian; Linux/macOS use the host shell. The helper installs prerequisites, stages pinned Emscripten 6.0.1 and Rust nightly-2026-07-02, mirrors source to a local workspace and retains incremental Ninja objects. Commercial game data is excluded. The engine is cached by source content and checked for its auto-combat export. The local HTTP origin remains unchanged. Use `--build-engine` to force compilation. Production container recipes remain separate.
+
+
+## Native Windows compiler (supersedes WSL)
+
+Windows now uses its own Python-driven toolchain setup and CMake/Ninja build, not WSL. Missing host tools are installed using winget and the pinned Emscripten SDK/Rust nightly are installed separately. The Rust host is x64 MSVC; the target remains wasm32-unknown-emscripten. Compiler objects and tools are cached under LOCALAPPDATA. The launcher keeps the same localhost origin and rejects incompatible engine binaries.

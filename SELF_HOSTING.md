@@ -6,7 +6,7 @@ prebuilt engine and everything below. No compiler needed.
 
 ## Quick start (local fork)
 
-From the MattKoRn checkout, run `Play-JA2.cmd` on Windows (one-time WSL Ubuntu setup) or `python3 play-local.py` on Linux/macOS. The launcher builds the compatible fork without Docker and serves it at http://localhost:8795/. Use `--prepare-only` to stage a static website. See the README for prerequisites.
+From the MattKoRn checkout, run `Play-JA2.cmd` on Windows (native compiler setup) or `python3 play-local.py` on Linux/macOS. The launcher builds the compatible fork without Docker and serves it at http://localhost:8795/. Use `--prepare-only` to stage a static website. See the README for prerequisites.
 
 Upstream Virtastic prebuilt releases do not include this fork's engine changes. Existing Docker production deployment files are optional and unaffected.
 
