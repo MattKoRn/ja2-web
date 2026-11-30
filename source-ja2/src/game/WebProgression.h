@@ -71,10 +71,16 @@ inline bool WebUpgradeKill()
 	return false;
 #endif
 }
+// Runtime-only ownership: the original engine flags are serialized, but
+// its AI queue is not. Never infer browser ownership from a saved flag.
+#ifdef __EMSCRIPTEN__
+extern SOLDIERTYPE* gWebAutoMerc;
+#endif
 inline bool WebPlayerControlledByAI(const SOLDIERTYPE* s)
 {
 #ifdef __EMSCRIPTEN__
-	return s->bTeam == OUR_TEAM && (gTacticalStatus.uiFlags & INCOMBAT) &&
+	return s && s == gWebAutoMerc && s->bTeam == OUR_TEAM &&
+		(gTacticalStatus.uiFlags & INCOMBAT) &&
 		(s->uiStatusFlags & SOLDIER_UNDERAICONTROL) && gTacticalStatus.ubCurrentTeam == OUR_TEAM;
 #else
 	(void)s;

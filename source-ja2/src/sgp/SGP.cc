@@ -198,8 +198,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE void ja2_pump_frame()
 
 	if (s_doGameCycles)
 	{
-		WebAutoPlayTick();
 		FPS::GameLoopPtr();
+		// Tactical scheduling runs inside GameScreen, after load/fade.
+		// Keep browser status current while on other screens.
+		if (guiCurrentScreen != GAME_SCREEN) WebAutoPlayTick();
 	}
 
 	// Tell the page which screen is active, so it can present the tactical

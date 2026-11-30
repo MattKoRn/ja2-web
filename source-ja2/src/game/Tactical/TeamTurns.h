@@ -32,4 +32,9 @@ void SayCloseCallQuotes(void);
 
 void DisplayHiddenTurnbased(SOLDIERTYPE* pActingSoldier);
 
+#ifdef __EMSCRIPTEN__
+void WebAutoPlayTick();
+void WebAutoCombatResetAfterLoad();
+#endif
+
 #endif

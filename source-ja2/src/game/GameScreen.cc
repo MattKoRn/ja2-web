@@ -47,6 +47,7 @@
 #include "EditScreen.h"
 #include "Logger.h"
 #include "GameSettings.h"
+#include "TeamTurns.h"
 
 #define ARE_IN_FADE_IN( )		( gfFadeIn || gfFadeInitialized )
 
@@ -422,6 +423,11 @@ ScreenID MainGameScreenHandle(void)
 	{
 		UpdateBullets();
 
+#ifdef __EMSCRIPTEN__
+		// The tactical world and restored soldiers are now ready. Start
+		// automation here, not before the game's screen transition.
+		if (gfWorldLoaded && !gfTacticalPlacementGUIActive) WebAutoPlayTick();
+#endif
 		// Execute Tactical Overhead
 		ExecuteOverhead();
 	}

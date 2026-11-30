@@ -408,7 +408,8 @@ function combatDropCount(state,rng=Math.random){
 }
 function autoCameraEnabled(state){return state.camera&&(!state.cameraAutoOnly||state.auto);}
 function autoStopThreshold(state){return state.auto&&state.woundStop?state.healthThreshold:0;}
-function autoCombatStatusLabel(code){return ["Off","Waiting for tactical screen","Waiting for enemy contact","Waiting for current action or dialogue","Opposing turn","Controlling mercs","Starting player AI","Returning to manual control"][code]||"Waiting for compatible engine";}
+function compatibleAutoCombatEngine(version){return version===2;}
+function autoCombatStatusLabel(code){return ["Off","Waiting for tactical screen","Waiting for enemy contact","Waiting for current action or dialogue","Opposing turn","Controlling mercs","Starting player AI","Returning to manual control","No eligible mercs with action points","Waiting for scripted merc action","Waiting for attack to finish","Waiting for enemy sighting to resolve"][code]||"Waiting for compatible engine";}
 function weightedEffects(state){
   const groups=Array(10).fill(0n);
   upgradeCatalog.forEach((u,i)=>groups[u.group]+=BigInt(state.levels[i])*BigInt(u.weight));
@@ -457,7 +458,8 @@ function nextUpgradeEffect(state,i){
     $('upgrade-open').title='Auto-combat: '+label;
     $('upgrade-open').textContent='Upgrades [F8] · Auto '+(state.auto?(engineCombatStatus===5?'RUNNING':'ON'):'OFF')+' · Cam '+(autoCameraEnabled(state)?'ON':'OFF');
   }
-  window.__ja2AutoCombatStatus=code=>{
+  window.__ja2AutoCombatStatus=(code,version)=>{
+    if(!compatibleAutoCombatEngine(version))code=-1;
     if(code===engineCombatStatus)return;
     engineCombatStatus=code;
     if(ready)renderCombatStatus();

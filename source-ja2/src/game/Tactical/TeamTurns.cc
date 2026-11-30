@@ -184,14 +184,41 @@ static void FreezeInterfaceForEnemyTurn(void)
 static void EndInterrupt(BOOLEAN fMarkInterruptOccurred);
 
 #ifdef __EMSCRIPTEN__
-enum class WebCombatStatus { Off, NotTactical, WaitingContact, Blocked, OpposingTurn, Acting, Starting, Yielding };
+SOLDIERTYPE* gWebAutoMerc = nullptr;
+enum class WebCombatStatus { Off, NotTactical, WaitingContact, Blocked, OpposingTurn, Acting, Starting, Yielding, NoActionPoints, ScriptedAction, BusyAttack, WaitingSight };
+
+void WebAutoCombatResetAfterLoad()
+{
+	// A saved soldier may retain UNDERAICONTROL, but no browser-owned
+	// merc or runtime AI list survives loading. Preserve APs, moved flags,
+	// interrupts and the side whose turn it is.
+	gWebAutoMerc = nullptr;
+	FOR_EACH_IN_TEAM(s, OUR_TEAM)
+	{
+		if (!(s->uiStatusFlags & SOLDIER_UNDERAICONTROL) ||
+			(s->uiStatusFlags & SOLDIER_PCUNDERAICONTROL)) continue;
+		s->uiStatusFlags &= ~SOLDIER_UNDERAICONTROL;
+		s->fTurnInProgress = FALSE;
+		CancelAIAction(s);
+		s->bNextAction = AI_ACTION_NONE;
+	}
+}
+
+static bool WebCanAutomateMerc(const SOLDIERTYPE& s)
+{
+	return OK_CONTROLLABLE_MERC(&s) && !IsMechanical(s) && !AM_AN_EPC(&s) &&
+		!s.bCollapsed && s.bBreath >= OKBREATH && s.sGridNo != NOWHERE &&
+		!(s.uiStatusFlags & (SOLDIER_PCUNDERAICONTROL | SOLDIER_ENGAGEDINACTION)) &&
+		!s.ubQuoteRecord;
+}
 
 static void ReportWebCombatStatus(WebCombatStatus status)
 {
-	EM_ASM({ if (window.__ja2AutoCombatStatus) window.__ja2AutoCombatStatus($0); }, static_cast<int>(status));
+	EM_ASM({ if (window.__ja2AutoCombatStatus) window.__ja2AutoCombatStatus($0, 2); }, static_cast<int>(status));
 }
-// Called once per browser frame, including after interrupts and loaded saves.
-// The existing AI list owns sequencing and EndAIGuysTurn owns turn completion.
+// Called from the live tactical update, after screen entry/fade processing.
+// Pick a fresh merc from the current roster at each safe handoff; enemy AI
+// retains the original list and the original interrupt/turn machinery.
 void WebAutoPlayTick()
 {
 	// Do not fight manual scrolling when the tracked merc is stationary.
@@ -210,8 +237,10 @@ void WebAutoPlayTick()
 		ReportWebCombatStatus(enabled ? WebCombatStatus::NotTactical : WebCombatStatus::Off);
 		return;
 	}
+	if (gTacticalStatus.uiFlags & LOADING_SAVED_GAME) return;
 	if (!(gTacticalStatus.uiFlags & INCOMBAT))
 	{
+		gWebAutoMerc = nullptr;
 		previousTarget = nullptr;
 		previousGrid = NOWHERE;
 		if (!enabled) { ReportWebCombatStatus(WebCombatStatus::Off); return; }
@@ -231,7 +260,7 @@ void WebAutoPlayTick()
 			bool canFight = false;
 			FOR_EACH_IN_TEAM(s, OUR_TEAM)
 			{
-				if (OK_CONTROLLABLE_MERC(s) && !IsMechanical(*s))
+				if (WebCanAutomateMerc(*s))
 				{
 					canFight = true;
 					break;
@@ -293,39 +322,88 @@ void WebAutoPlayTick()
 	const bool autoNow = WebAutoPlay();
 	if (gTacticalStatus.ubCurrentTeam != OUR_TEAM)
 	{
+		gWebAutoMerc = nullptr;
 		ReportWebCombatStatus(autoNow ? WebCombatStatus::OpposingTurn : WebCombatStatus::Off);
 		return;
 	}
-	FOR_EACH_IN_TEAM(s, OUR_TEAM)
+	if (gWebAutoMerc && gWebAutoMerc->bActive && gWebAutoMerc->bInSector &&
+		gWebAutoMerc->fTurnInProgress && WebPlayerControlledByAI(gWebAutoMerc))
 	{
-		if (s->bActive && s->bInSector && (s->uiStatusFlags & SOLDIER_UNDERAICONTROL))
-		{
-			ReportWebCombatStatus(autoNow ? WebCombatStatus::Acting : WebCombatStatus::Yielding);
-			return;
-		}
+		ReportWebCombatStatus(autoNow ? WebCombatStatus::Acting : WebCombatStatus::Yielding);
+		return;
 	}
+	gWebAutoMerc = nullptr;
 	if (!autoNow) { ReportWebCombatStatus(WebCombatStatus::Off); return; }
-	if (gTacticalStatus.ubAttackBusyCount || gTacticalStatus.bBoxingState != NOT_BOXING ||
+	if (gTacticalStatus.ubAttackBusyCount)
+	{
+		ReportWebCombatStatus(WebCombatStatus::BusyAttack);
+		return;
+	}
+	if (gTacticalStatus.fEnemySightingOnTheirTurn)
+	{
+		ReportWebCombatStatus(WebCombatStatus::WaitingSight);
+		return;
+	}
+	if (gTacticalStatus.bBoxingState != NOT_BOXING ||
 		gTacticalStatus.fAutoBandageMode || gTacticalStatus.fAutoBandagePending ||
-		gTacticalStatus.fEnemySightingOnTheirTurn || gfInTalkPanel || AreInMeanwhile() ||
-		(gTacticalStatus.uiFlags & ENGAGED_IN_CONV) || !DialogueQueueIsEmptyAndNobodyIsTalking())
+		gfInTalkPanel || AreInMeanwhile() || (gTacticalStatus.uiFlags & ENGAGED_IN_CONV))
 	{
 		ReportWebCombatStatus(WebCombatStatus::Blocked);
 		return;
 	}
-	ReportWebCombatStatus(WebCombatStatus::Starting);
-	if (BuildAIListForTeam(OUR_TEAM))
+	// Wait for a manual action in flight before selecting or ending the turn.
+	if (gCurrentUIMode == LOCKOURTURN_UI_MODE)
 	{
-		if (SOLDIERTYPE* s = RemoveFirstAIListEntry())
+		ReportWebCombatStatus(WebCombatStatus::Blocked);
+		return;
+	}
+	// Ambient speech is common on a loaded player turn. Do not require the
+	// entire dialogue queue to drain; actual conversations remain blocked.
+	SOLDIERTYPE* next = nullptr;
+	int bestPriority = -1;
+	bool scripted = false;
+	FOR_EACH_IN_TEAM(s, OUR_TEAM)
+	{
+		if (!s->bInSector) continue;
+		if (s->uiStatusFlags & SOLDIER_PCUNDERAICONTROL)
 		{
-			FreezeInterfaceForEnemyTurn();
-			StartNPCAI(*s);
-			ReportWebCombatStatus(WebCombatStatus::Acting);
-			return;
+			// A dormant script flag must not block other mercs indefinitely.
+			if (s->ubQuoteRecord || (s->uiStatusFlags & SOLDIER_BOXER)) scripted = true;
+			continue;
+		}
+		// An interrupt or an old save may leave stale ownership flags.
+		if (s->uiStatusFlags & SOLDIER_UNDERAICONTROL)
+		{
+			s->uiStatusFlags &= ~SOLDIER_UNDERAICONTROL;
+			s->fTurnInProgress = FALSE;
+			CancelAIAction(s);
+		}
+		if ((s->uiStatusFlags & SOLDIER_ENGAGEDINACTION) && s->bActionInProgress) scripted = true;
+		if (!WebCanAutomateMerc(*s) || s->bMoved || s->bActionPoints <= 0) continue;
+		// Mercs with a visible opponent act first; then other squad members.
+		const int priority = (s->bOppCnt > 0 ? 1000 : 0) + s->bActionPoints;
+		if (priority > bestPriority)
+		{
+			next = s;
+			bestPriority = priority;
 		}
 	}
+	if (scripted)
+	{
+		ReportWebCombatStatus(WebCombatStatus::ScriptedAction);
+		return;
+	}
+	if (next)
+	{
+		ReportWebCombatStatus(WebCombatStatus::Starting);
+		gWebAutoMerc = next;
+		FreezeInterfaceForEnemyTurn();
+		StartNPCAI(*next);
+		ReportWebCombatStatus(WebCombatStatus::Acting);
+		return;
+	}
+	ReportWebCombatStatus(WebCombatStatus::NoActionPoints);
 	EndTurn(ENEMY_TEAM);
-	ReportWebCombatStatus(WebCombatStatus::OpposingTurn);
 }
 #endif
 

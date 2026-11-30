@@ -1105,6 +1105,9 @@ void LoadSavedGame(const ST::string &saveName)
 		SLOGD("Setting attack busy count to 0 from load");
 		gTacticalStatus.ubAttackBusyCount = 0;
 	}
+#ifdef __EMSCRIPTEN__
+	WebAutoCombatResetAfterLoad();
+#endif
 
 	if (version	< 64)
 	{ /* Militia/enemies/creature team sizes have been changed from 32 to 20.

@@ -557,9 +557,7 @@ void EndAIGuysTurn(SOLDIERTYPE& s)
 	}
 
 	// Let the current automated merc finish before yielding to manual play.
-	const bool returnToManual = WebPlayerControlledByAI(&s) &&
-		!(s.uiStatusFlags & SOLDIER_PCUNDERAICONTROL) &&
-		!WebAutoPlay() && !INTERRUPT_QUEUED;
+	const bool webOwned = WebPlayerControlledByAI(&s);
 	// End this NPC's control, move to next dude
 	EndRadioLocator(&s);
 	s.uiStatusFlags   &= ~SOLDIER_UNDERAICONTROL;
@@ -569,12 +567,23 @@ void EndAIGuysTurn(SOLDIERTYPE& s)
 
 	SLOGD("Ending control for {}", s.ubID);
 
-	if (returnToManual)
+#ifdef __EMSCRIPTEN__
+	if (webOwned)
 	{
-		// Do not refresh APs: the player resumes the same turn.
-		StartPlayerTeamTurn(FALSE, FALSE);
+		// Never consume the NPC list here: it can contain another team's
+		// entries, especially after loading or an interrupt. The tactical
+		// scheduler will select the next player merc with remaining APs.
+		gWebAutoMerc = nullptr;
+		if (!WebAutoPlay())
+		{
+			if (INTERRUPT_QUEUED) EndAITurn();
+			else StartPlayerTeamTurn(FALSE, FALSE);
+		}
 		return;
 	}
+#else
+	(void)webOwned;
+#endif
 
 	// Find the next AI guy
 	if (SOLDIERTYPE* const s = RemoveFirstAIListEntry())
@@ -665,7 +674,8 @@ void StartNPCAI(SOLDIERTYPE& s)
 			}
 		}
 
-		UpdateEnemyUIBar();
+		// Browser-controlled player turns retain the player UI timer.
+		if (!WebPlayerControlledByAI(&s)) UpdateEnemyUIBar();
 	}
 	DecideAlertStatus(&s);
 }
