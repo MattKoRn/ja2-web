@@ -32,13 +32,15 @@ software blitters, browser-persistent saves, and a File System Access virtual
 filesystem, among others. [`WASM_ADAPTATIONS.md`](WASM_ADAPTATIONS.md) is a writeup of
 how the native desktop engine was made to run in a browser tab.
 
-## Local play — compatible fork engine
+## Local play — no Docker
 
-On Windows, double-click `Play-JA2.cmd` (Python 3.8+ and Chrome/Edge). On other desktop OSes run `python3 play-local.py`. Docker must be installed and running for the first build and whenever engine sources change. The launcher compiles the actual fork using the pinned builder, caches the matched engine trio by source content and serves it at the existing `http://localhost:8795/` origin. It no longer downloads Virtastic's upstream engine, which cannot execute the fork's combat automation.
+**Windows:** install Ubuntu in WSL once (Administrator PowerShell: `wsl --install -d Ubuntu`). Restart if Windows asks, open Ubuntu and create your Linux username/password. Then double-click `Play-JA2.cmd` (Python 3.8+ and Chrome/Edge). WSL compiles the engine; Python serves the game from Windows at the existing localhost address.
 
-To force a fresh build, run `Play-JA2.cmd --build-engine` or `python3 play-local.py --build-engine`. If you already have a compatible compiled fork, use `--bundle PATH` or `--engine-dir PATH` to bypass Docker. The launcher rejects older engines lacking the explicit auto-combat protocol. Choose your own legally obtained JA2 Data folder in the browser; existing local saves and progression remain at the same origin.
+**Linux/macOS:** run `python3 play-local.py`. The build script installs missing compiler prerequisites via apt or Homebrew (on macOS, Apple Command Line Tools and Homebrew may need one-time setup), then installs the pinned Emscripten SDK and Rust nightly. No Docker or container runtime is used.
 
-For static hosting, add `--prepare-only` and publish `.ja2-local/site/` with the headers in [SELF_HOSTING.md](SELF_HOSTING.md).
+The first build downloads toolchains and compiles the actual fork. Later launches reuse the compatible compiled engine; source changes rebuild incrementally. To force a rebuild use `Play-JA2.cmd --build-engine` or `python3 play-local.py --build-engine`. `--bundle PATH` and `--engine-dir PATH` still accept a compatible precompiled engine.
+
+The local server remains at `http://localhost:8795/`; saves and browser progression are retained. For static hosting, add `--prepare-only` and publish `.ja2-local/site/` with the headers in [SELF_HOSTING.md](SELF_HOSTING.md). Docker files remain available only for optional existing server deployments.
 
 ## Playing
 

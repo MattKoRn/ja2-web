@@ -4,26 +4,11 @@ Grab `ja2-web-<tag>.zip` from
 [Releases](https://github.com/Virtastic/ja2-web/releases) - it contains the
 prebuilt engine and everything below. No compiler needed.
 
-## Quick start (local)
+## Quick start (local fork)
 
-Grab a [release](https://github.com/Virtastic/ja2-web/releases), unzip, and pick one:
+From the MattKoRn checkout, run `Play-JA2.cmd` on Windows (one-time WSL Ubuntu setup) or `python3 play-local.py` on Linux/macOS. The launcher builds the compatible fork without Docker and serves it at http://localhost:8795/. Use `--prepare-only` to stage a static website. See the README for prerequisites.
 
-```bash
-unzip ja2-web-*.zip -d ja2-web && cd ja2-web
-
-# A) no dependencies but Python:
-python3 server.py           # http://localhost:8795 (override with PORT=…)
-
-# B) Docker (bundled Dockerfile + compose):
-docker compose up           # http://localhost:8080
-
-# C) No download at all - the published image:
-docker run -p 8080:80 ghcr.io/virtastic/ja2-web:latest
-```
-
-Open the URL in **desktop Chrome/Chromium**. The launcher (`launcher.html`) lets
-players read their own legally-owned JA2 Gold `Data` folder straight from disk -
-no game data is shipped.
+Upstream Virtastic prebuilt releases do not include this fork's engine changes. Existing Docker production deployment files are optional and unaffected.
 
 ## Serving the game data yourself (optional)
 

@@ -455,7 +455,7 @@ function nextUpgradeEffect(state,i){
   function renderCombatStatus(){
     const compatible=compatibleAutoCombatEngine(engineProtocol);
     const label=compatible?autoCombatStatusLabel(state.auto||engineCombatStatus===7?engineCombatStatus:0):'Incompatible engine';
-    $('upgrade-combat-status').textContent='Engine status: '+label+(!compatible?' — this installation uses an older or upstream engine. Run the updated local launcher to build the fork. Your saves are unchanged.':'');
+    $('upgrade-combat-status').textContent='Engine status: '+label+(!compatible?' — this installation uses an older or upstream engine. Run the updated local launcher to build the fork without Docker. Your saves are unchanged.':'');
     $('upgrade-open').title='Auto-combat: '+label;
     $('upgrade-open').textContent='Upgrades [F8] · Auto '+(state.auto?(!compatible?'UNAVAILABLE':engineCombatStatus===5?'RUNNING':'ON'):'OFF')+' · Cam '+(autoCameraEnabled(state)?'ON':'OFF');
   }

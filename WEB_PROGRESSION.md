@@ -76,3 +76,8 @@ The status bridge now requires protocol 2, so the updated page reports an incomp
 ## Compatible local engine
 
 The local launcher no longer downloads the upstream Virtastic binary. It compiles the fork with Docker and caches the result by source content, or accepts an explicitly supplied compatible fork bundle/directory. The explicit protocol export is checked at build, staging and browser startup. The localhost save origin remains unchanged. Use `Play-JA2.cmd --build-engine` (Windows) or `python3 play-local.py --build-engine` to force a rebuild.
+
+
+## Native local build (supersedes the Docker launcher)
+
+The launcher and both local installers no longer use Docker. Windows builds inside WSL Ubuntu or Debian; Linux/macOS use the host shell. The helper installs prerequisites, stages pinned Emscripten 6.0.1 and Rust nightly-2026-07-02, mirrors source to a local workspace and retains incremental Ninja objects. Commercial game data is excluded. The engine is cached by source content and checked for its auto-combat export. The local HTTP origin remains unchanged. Use `--build-engine` to force compilation. Production container recipes remain separate.

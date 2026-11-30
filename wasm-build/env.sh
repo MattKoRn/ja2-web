@@ -11,7 +11,7 @@ export JA2WEB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
 export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
 # Prebuilt emscripten std lacks atomics/bulk-memory (can't join a -pthread link);
 # nightly + build-std is required. Verified by wasm-build/smoke + smoke2.
-export RUSTUP_TOOLCHAIN=nightly
+export RUSTUP_TOOLCHAIN="${JA2_RUST_TOOLCHAIN:-nightly}"
 export RUSTFLAGS="-Ctarget-feature=+atomics,+bulk-memory,+mutable-globals,+simd128"
 export EMCC_CFLAGS="-pthread -fexceptions -msimd128"
 export JA2_CARGO_ARGS="-Zbuild-std=std,panic_abort"

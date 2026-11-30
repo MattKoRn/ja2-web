@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Serve this checkout's static pages using a precompiled JA2 engine."""
+"""Build and serve the local JA2 Web fork without containers."""
 import argparse
 import hashlib
 import os
@@ -9,7 +9,6 @@ import re
 import runpy
 import shutil
 import subprocess
-import tempfile
 import sys
 import zipfile
 
@@ -24,35 +23,38 @@ ENGINE_EXPORT = b"_ja2_auto_combat_protocol"
 def check_loader(loader):
     if ENGINE_EXPORT not in loader:
         raise ValueError("This engine does not support the fork's auto-combat. "
-                         "Run play-local.py --build-engine with Docker running.")
+                         "Run play-local.py --build-engine.")
 
 
-def stage_docker_engine():
-    # Build the actual fork and preserve the existing localhost save origin.
-    def docker(*args, **kwargs):
-        return subprocess.run(["docker", *args], cwd=ROOT, check=True, **kwargs)
-    print("Building the compatible JA2 fork engine...", flush=True)
-    probe = subprocess.run(["docker", "image", "inspect", "ja2-builder:1"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if probe.returncode:
-        docker("build", "--platform", "linux/amd64", "-t", "ja2-builder:1",
-               "-f", "Dockerfile.builder", ".")
-    docker("build", "--platform", "linux/amd64", "--build-arg", "CLOUD_LOCKER=0",
-           "-t", "ja2-web-mod:local", ".")
-    cid = docker("create", "--platform", "linux/amd64", "ja2-web-mod:local",
-                 stdout=subprocess.PIPE, text=True).stdout.strip()
+def build_command():
+    script = ROOT / "wasm-build" / "build-local.sh"
+    if os.name != "nt":
+        return ["bash", str(script), str(SITE)]
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "e"
-            docker("cp", cid + ":/usr/share/nginx/html/e", str(out))
-            dirs = [p for p in out.iterdir() if p.is_dir() and all((p / n).is_file() for n in ENGINE)]
-            if len(dirs) != 1:
-                raise ValueError("Docker build did not produce exactly one engine")
-            check_loader((dirs[0] / "ja2.js").read_bytes())
-            for name in ENGINE:
-                shutil.copyfile(dirs[0] / name, SITE / name)
-    finally:
-        docker("rm", "-f", cid, stdout=subprocess.DEVNULL)
+        result = subprocess.run(["wsl.exe", "--list", "--quiet"],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except FileNotFoundError as exc:
+        raise ValueError("Install Ubuntu with wsl --install -d Ubuntu in an Administrator terminal, "
+                         "finish Ubuntu setup, then double-click Play-JA2.cmd.") from exc
+    raw = result.stdout
+    listing = raw.decode("utf-16-le" if b"\0" in raw else "utf-8-sig", errors="replace")
+    names = [line.strip().lstrip("\ufeff") for line in listing.splitlines()]
+    distros = [name for name in names if name.startswith("Ubuntu") or name == "Debian"]
+    if result.returncode or not distros:
+        raise ValueError("Install Ubuntu once with wsl --install -d Ubuntu in an "
+                         "Administrator terminal. Open Ubuntu and finish username/password "
+                         "setup before relaunching Play-JA2.cmd. Docker is not needed.")
+    distro = "Ubuntu" if "Ubuntu" in distros else distros[0]
+    return ["wsl.exe", "--distribution", distro, "--exec", "bash", "-c",
+            'set -e -o pipefail; script=$(wslpath -a "$1"); output=$(wslpath -a "$2"); '
+            'tr -d "\\r" < "$script" | bash -s -- "$output" "$(dirname "$script")/.."',
+            "ja2-build", str(script), str(SITE)]
+
+
+def stage_native_engine():
+    print("Building the compatible JA2 fork engine (no containers)...", flush=True)
+    subprocess.run(build_command(), cwd=ROOT, check=True)
+    check_loader((SITE / "ja2.js").read_bytes())
 
 
 def engine_source_key():
@@ -61,15 +63,22 @@ def engine_source_key():
     digest = hashlib.sha256()
     for folder in ("source-ja2", "fsroot", "wasm-build"):
         for path in sorted((ROOT / folder).rglob("*")):
-            if not path.is_file() or any(p in (".git", "target", "build", "__pycache__") for p in path.relative_to(ROOT).parts):
+            rel = path.relative_to(ROOT)
+            if not path.is_file() or any(p in (".git", "target", "build", "__pycache__") for p in rel.parts):
                 continue
-            digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0")
+            if any(rel.as_posix().startswith(prefix) for prefix in (
+                "fsroot/gamedata/", "fsroot/mods/simplified-chinese-localization/",
+                "fsroot/mods/o-fortuna/", "source-ja2/assets/mods/",
+                "wasm-build/smoke/", "wasm-build/smoke2/", "wasm-build/fltk-release-",
+                "wasm-build/fltk.tar.gz", "source-ja2/build"
+            )):
+                continue
+            digest.update(rel.as_posix().encode() + b"\0")
             with path.open("rb") as f:
                 for chunk in iter(lambda: f.read(1024 * 1024), b""):
                     digest.update(chunk)
             digest.update(b"\0")
-    for name in ("Dockerfile", "Dockerfile.builder"):
-        digest.update((ROOT / name).read_bytes())
+    digest.update(b"ja2-native-build-v1")
     return digest.hexdigest()
 
 
@@ -83,11 +92,10 @@ def stage_cached_fork(force=False):
         print("Using cached compatible fork engine:", cached, flush=True)
         return
     try:
-        stage_docker_engine()
+        stage_native_engine()
     except FileNotFoundError as exc:
-        raise ValueError("No compatible fork engine is installed. Install and start Docker, "
-                         "then run Play-JA2.cmd --build-engine (Windows) or "
-                         "python3 play-local.py --build-engine. The upstream binary cannot run auto-combat.") from exc
+        raise ValueError("Build tool missing. On Windows install WSL Ubuntu; on Linux/macOS "
+                         "install bash and rerun the launcher.") from exc
     cached.mkdir(parents=True, exist_ok=True)
     for name in ENGINE:
         shutil.copyfile(SITE / name, cached / name)
@@ -166,7 +174,7 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--bundle", type=Path, help="Path to a matching prebuilt release ZIP")
     group.add_argument("--engine-dir", type=Path, help="Directory containing the three engine files")
-    group.add_argument("--build-engine", action="store_true", help="Force a fresh fork build with Docker")
+    group.add_argument("--build-engine", action="store_true", help="Force a fresh native fork build")
     parser.add_argument("--port", type=int, default=8795)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--prepare-only", action="store_true", help="Stage static HTML files without serving")
