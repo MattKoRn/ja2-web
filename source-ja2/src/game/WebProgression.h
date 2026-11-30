@@ -23,6 +23,20 @@ inline bool WebAutoCamera()
 	return false;
 #endif
 }
+inline bool WebAutoCenter()
+{
+#ifdef __EMSCRIPTEN__
+	return EM_ASM_INT({ return window.__ja2AutoCenter && window.__ja2AutoCenter() ? 1 : 0; }) != 0;
+#else
+	return false;
+#endif
+}
+inline void WebAutoCombatWounded()
+{
+#ifdef __EMSCRIPTEN__
+	EM_ASM({ if (window.__ja2AutoCombatWounded) window.__ja2AutoCombatWounded(); });
+#endif
+}
 inline int WebUpgradeEffect(int group)
 {
 #ifdef __EMSCRIPTEN__

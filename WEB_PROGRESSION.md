@@ -8,7 +8,7 @@ bounded because JA2 uses fixed-width integer attributes.
 
 Hostile kills by player mercs roll for a drop using accumulated active combat
 time (approximately one per ten minutes while regularly killing, not a guaranteed
-timer; a six-second minimum per kill). Offline time is time between browser
+timer; only accumulated active combat time is used for each roll). Offline time is time between browser
 sessions or while hidden, and earns one upgrade per ten minutes with a randomized
 initial phase. Long absences are processed in bulk; no duration cap. No battles
 are simulated offline. Drop messages are shown in-game. Browser localStorage
@@ -48,3 +48,7 @@ absence timestamp. Disabling auto-play yields after the current merc finishes
 manual scrolling, and explicitly forced recenter requests still work. Damage
 modifiers round to nearest and no longer reduce high-damage attacks when a
 firepower upgrade is applied.
+
+## Automation and quality-of-life update
+
+F8 now includes optional low-health safety stop (35% of maximum health, living non-vehicle mercs in the sector) and centering on each new active friendly merc. Both options default off and persist independently of campaign saves. Low health disables automation until the player explicitly re-enables it; the existing AI turn boundary performs the handoff. The camera still uses the slide mechanism for movement and keeps enemy turns out of focus. The upgrade button shows the current automation setting; the overlay displays effective caps and remaining offline reward time. Escape closes upgrades, while the offline report still requires Dismiss. Rewardless absences under one minute do not open a report; partial time carries over. Clock rollback preserves the last recorded high-water timestamp to prevent replaying already credited time. All progression remains browser-local; offline battles are not simulated.

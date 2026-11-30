@@ -279,8 +279,8 @@
   <section class="up-panel" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
     <header><h2 id="upgrade-title">Campaign Upgrades</h2><button id="upgrade-close" type="button">Close [F8]</button></header>
     <p id="upgrade-summary"></p><p id="upgrade-warning" role="alert"></p>
-    <div class="up-controls"><label><input id="upgrade-auto" type="checkbox"> Auto-combat</label><label><input id="upgrade-camera" type="checkbox"> Friendly auto-camera</label></div>
-    <p>Auto-combat takes over player turns. Switching it off returns control after the current merc finishes, or after an active interrupt.</p>
+    <div class="up-controls"><label><input id="upgrade-auto" type="checkbox"> Auto-combat</label><label><input id="upgrade-camera" type="checkbox"> Friendly auto-camera</label><label><input id="upgrade-wound-stop" type="checkbox"> Stop auto-combat at low health</label><label><input id="upgrade-center" type="checkbox"> Center each new active merc</label></div>
+    <p>Auto-combat takes over player turns. Switching it off returns control after the current merc finishes, or after an active interrupt. Optional safety stop disables automation when a living, non-vehicle merc is at or below 35% health.</p><p id="upgrade-next"></p>
     <nav id="upgrade-tabs" aria-label="Upgrade tabs"></nav><nav id="upgrade-subtabs" aria-label="Upgrade subtabs"></nav>
     <p id="upgrade-effect"></p><div id="upgrade-list"></div>
     <p>Levels persist across new campaigns. Upgrades drop from hostile kills and time away. Mobility is capped; combat effects are bounded by engine limits.</p>
@@ -300,6 +300,7 @@
 const upgradeCatalog = [["Combat","Firepower",["Stopping Power","Heavy Rounds","Weapon Mastery","Precision Impact","Devastator"]],["Combat","Protection",["Field Armor","Impact Padding","Battle Hardened","Trauma Shield","Iron Resolve"]],["Combat","Accuracy",["Steady Aim","Sight Picture","Trigger Control","Sharpshooter","Deadeye"]],["Combat","Handling",["Quick Hands","Fine Control","Reload Discipline","Weapon Handling","Expert Dexterity"]],["Combat","Mobility",["Footwork","Combat Stamina","Evasion Training","Field Mobility","Rapid Response"]],["Support","Strength",["Conditioning","Load Bearing","Power Training","Iron Grip","Peak Strength"]],["Support","Wisdom",["Situational Learning","Field Studies","Combat Analysis","Tactical Insight","Veteran Knowledge"]],["Support","Leadership",["Command Presence","Squad Cohesion","Inspiration","Battle Leadership","Field Commander"]],["Support","Medicine",["First Aid","Trauma Training","Field Surgeon","Medical Research","Combat Medic"]],["Support","Engineering",["Tool Training","Demolitions","Field Repair","Ordnance Expert","Master Engineer"]]].flatMap(([tab,sub,names],group) =>
   names.map((name,tier)=>({name,tab,sub,group,weight:tier+1,cap:group===4?20n:null})));
 const DROP_MS=600000, SAVE_KEY='ja2-web-progression-v1';
+const EFFECT_CAPS=[3000,750,60,60,15,60,60,60,60,60];
 function formatUpgradeNumber(n){
   n=BigInt(n);
   const sign=n<0n?'-':'';
@@ -322,7 +323,7 @@ function formatAway(ms){
   return days+'d '+hours+'h '+minutes+'m '+s+'s';
 }
 function freshProgress(now){
-  return {levels:upgradeCatalog.map(()=> '0'),lastSeen:now,auto:true,camera:true,
+  return {levels:upgradeCatalog.map(()=> '0'),lastSeen:now,auto:true,camera:true,woundStop:false,center:false,
     offlineRemainder:Math.floor(Math.random()*DROP_MS),combatRemainder:0,pending:null,log:[]};
 }
 function loadProgress(raw,now){
@@ -335,10 +336,11 @@ function loadProgress(raw,now){
       const v=BigInt(n),cap=upgradeCatalog[i].cap;
       return (cap!==null&&v>cap?cap:v).toString();
     });
-    if(Number.isSafeInteger(x.lastSeen)&&x.lastSeen>=0)base.lastSeen=Math.min(now,x.lastSeen);
+    if(Number.isSafeInteger(x.lastSeen)&&x.lastSeen>=0)base.lastSeen=x.lastSeen;
     if(Number.isSafeInteger(x.offlineRemainder)&&x.offlineRemainder>=0&&x.offlineRemainder<DROP_MS)base.offlineRemainder=x.offlineRemainder;
     if(Number.isFinite(x.combatRemainder)&&x.combatRemainder>=0)base.combatRemainder=Math.min(Number.MAX_SAFE_INTEGER,x.combatRemainder);
     base.auto=x.auto!==false;base.camera=x.camera!==false;
+    base.woundStop=x.woundStop===true;base.center=x.center===true;
     if(x.pending&&Number.isFinite(x.pending.ms)&&x.pending.ms>=0&&Array.isArray(x.pending.counts)&&x.pending.counts.length===50&&x.pending.counts.every(n=>typeof n==='string'&&/^\d+$/.test(n)))base.pending=x.pending;
     if(Array.isArray(x.log))base.log=x.log.filter(s=>typeof s==='string').slice(-30);
   }catch(e){}
@@ -377,21 +379,25 @@ function distributeDrops(state,count,rng=Math.random){
   }
   return counts;
 }
+// Preserve the wall-clock high-water mark across clock corrections and reloads.
+function touchProgress(state,now){state.lastSeen=Math.max(state.lastSeen,now);}
 function offlineClaim(state,now){
-  const elapsed=Math.max(0,now-state.lastSeen);
-  state.lastSeen=now;
+  if(!Number.isSafeInteger(now)||now<=state.lastSeen)return null;
+  const elapsed=now-state.lastSeen;
+  touchProgress(state,now);
   const total=elapsed+state.offlineRemainder;
   const count=Math.floor(total/DROP_MS);
   state.offlineRemainder=total%DROP_MS;
   // Preserve partial time without a modal for a short, rewardless absence.
-  if(elapsed<1000&&!count)return null;
+  if(elapsed<60000&&!count&&!state.pending)return null;
   const counts=distributeDrops(state,BigInt(count));
   const old=state.pending;
   state.pending={ms:elapsed+(old?old.ms:0),counts:counts.map((n,i)=>(n+(old?BigInt(old.counts[i]):0n)).toString())};
   return counts;
 }
 function combatDropRoll(state,rng=Math.random){
-  const elapsed=Math.max(6000,state.combatRemainder);
+  // Only actual active combat time contributes; rapid kills cannot mint extra time.
+  const elapsed=Math.max(0,state.combatRemainder);
   state.combatRemainder=0;
   return rng() < -Math.expm1(-elapsed/DROP_MS);
 }
@@ -402,9 +408,7 @@ function weightedEffects(state){
   // use a diminishing-return curve and bounded, safe engine values.
   return groups.map((n,i)=>{
     const x=Math.log1p(Number(n));
-    if(i===0)return Math.min(3000,Math.floor(x*120));
-    if(i===1)return Math.min(750,Math.floor(x*45));
-    return Math.min(i===4?15:60,Math.floor(x*4));
+    return Math.min(EFFECT_CAPS[i],Math.floor(x*(i===0?120:i===1?45:4)));
   });
 }
 /* WEB_PROGRESSION_CORE_END */
@@ -418,6 +422,15 @@ function weightedEffects(state){
     catch(e){storageOK=false;$('upgrade-warning').textContent='Browser storage is unavailable. Progress cannot be saved.';}
   }
   function refreshEffects(){effects=weightedEffects(state);}
+  function renderStatus(){
+    $('upgrade-open').textContent='Upgrades [F8] · Auto '+(state.auto?'ON':'OFF');
+    $('upgrade-auto').checked=state.auto;
+    $('upgrade-camera').checked=state.camera;
+    $('upgrade-wound-stop').checked=state.woundStop;
+    $('upgrade-center').checked=state.center;
+    $('upgrade-center').disabled=!state.camera;
+    $('upgrade-next').textContent='Next offline level after '+formatAway(DROP_MS-state.offlineRemainder)+' away. Active combat time toward drop rolls: '+formatAway(state.combatRemainder)+'.';
+  }
   function chat(message){
     state.log.push(message);state.log=state.log.slice(-30);
     $('upgrade-chat').textContent=message;
@@ -436,8 +449,7 @@ function weightedEffects(state){
   }
   function render(){
     $('upgrade-summary').textContent='Total levels: '+formatUpgradeNumber(state.levels.reduce((a,n)=>a+BigInt(n),0n))+' • '+availableUpgrades(state).length+' available upgrades';
-    $('upgrade-auto').checked=state.auto;
-    $('upgrade-camera').checked=state.camera;
+    renderStatus();
     $('upgrade-tabs').replaceChildren();
     for(const t of ['Combat','Support']){
       const b=document.createElement('button');b.textContent=t;b.setAttribute('aria-pressed',String(t===tab));
@@ -459,7 +471,8 @@ function weightedEffects(state){
       row.append(name,level,desc);$('upgrade-list').append(row);
     });
     const group=upgradeCatalog.find(u=>u.tab===tab&&u.sub===sub).group;
-    $('upgrade-effect').textContent='Combined effect: '+labels[group]+' +'+(group<2?(effects[group]/10).toFixed(1)+'%':effects[group]+' points');
+    const display=n=>group<2?(n/10).toFixed(1)+'%':n+' points';
+    $('upgrade-effect').textContent='Combined effect: '+labels[group]+' +'+display(effects[group])+' / '+display(EFFECT_CAPS[group])+(effects[group]===EFFECT_CAPS[group]?' (effective cap reached)':'');
     $('upgrade-log').textContent=state.log.join('\n')||'No drops yet.';
   }
   function renderOffline(){
@@ -492,13 +505,19 @@ function weightedEffects(state){
     let raw=null;try{raw=localStorage.getItem(SAVE_KEY);}catch(e){storageOK=false;}
     state=loadProgress(raw,Date.now());ready=true;refreshEffects();
     $('upgrade-open').hidden=false;
-    claim(Date.now());
+    claim(Date.now());renderStatus();
     if(document.hidden)beginAway();
     if(!storageOK)$('upgrade-warning').textContent='Browser storage is unavailable.';
   };
   window.__ja2ProgressPaused=()=>ready&&(!!modal||away||document.hidden);
   window.__ja2AutoPlay=()=>ready&&state.auto;
   window.__ja2AutoCamera=()=>ready&&state.camera;
+  window.__ja2AutoCenter=()=>ready&&state.camera&&state.center;
+  window.__ja2AutoCombatWounded=()=>{
+    if(!ready||!state.auto||!state.woundStop)return;
+    state.auto=false;touchProgress(state,Date.now());persist();renderStatus();
+    chat('Auto-combat stopped: a merc is at low health. Re-enable in F8 when ready.');persist();
+  };
   window.__ja2UpgradeEffect=i=>effects[i]||0;
   window.__ja2ProgressTick=inCombat=>{
     const now=performance.now(),dt=Math.max(0,Math.min(1000,now-lastTick));lastTick=now;
@@ -507,24 +526,34 @@ function weightedEffects(state){
   window.__ja2UpgradeKill=function(){
     if(!ready||away||document.hidden||modal)return 0;
     const rolled=combatDropRoll(state);
-    state.lastSeen=Date.now();
+    touchProgress(state,Date.now());
     if(!rolled){persist();return 0;}
     const counts=distributeDrops(state,1n);
     const i=counts.findIndex(n=>n>0n);
     if(i<0){persist();return 0;}
     refreshEffects();chat('Upgrade dropped: '+upgradeCatalog[i].name+' • Lv '+formatUpgradeNumber(state.levels[i]));
-    state.lastSeen=Date.now();persist();return 1;
+    touchProgress(state,Date.now());persist();return 1;
   };
   $('upgrade-open').onclick=toggle;
   $('upgrade-close').onclick=()=>show('');
-  $('offline-close').onclick=()=>{state.pending=null;state.lastSeen=Date.now();persist();show('');};
-  $('upgrade-auto').onchange=e=>{state.auto=e.target.checked;persist();};
-  $('upgrade-camera').onchange=e=>{state.camera=e.target.checked;persist();};
+  $('offline-close').onclick=()=>{state.pending=null;touchProgress(state,Date.now());persist();show('');};
+  for(const [id,key] of [['upgrade-auto','auto'],['upgrade-camera','camera'],['upgrade-wound-stop','woundStop'],['upgrade-center','center']]){
+    $(id).onchange=e=>{state[key]=e.target.checked;persist();renderStatus();};
+  }
   // Capture the hotkey before SDL's keyboard listeners; the offline popup can
   // only be dismissed by its explicit button.
   window.addEventListener('keydown',e=>{
     if(e.code==='F8'&&ready){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)toggle();return;}
-    if(modal&&e.code==='Escape'){e.preventDefault();e.stopImmediatePropagation();return;}
+    if(modal&&e.code==='Escape'){e.preventDefault();e.stopImmediatePropagation();if(modal==='upgrades')show('');return;}
+    if(modal&&e.code==='Tab'){
+      const panel=$(modal==='offline'?'offline-overlay':'upgrades-overlay');
+      const focusable=[...panel.querySelectorAll('button:not([disabled]),input:not([disabled])')];
+      const first=focusable[0],last=focusable[focusable.length-1];
+      if(!panel.contains(document.activeElement)||(e.shiftKey?document.activeElement===first:document.activeElement===last)){
+        e.preventDefault();(e.shiftKey?last:first)?.focus();
+      }
+      e.stopImmediatePropagation();return;
+    }
     if(modal&&!e.target.closest?.('.up-overlay'))e.stopImmediatePropagation();
   },true);
   window.addEventListener('keyup',e=>{
@@ -541,13 +570,13 @@ function weightedEffects(state){
   // pageshow also covers the browser's back/forward cache.
   function beginAway(){
     if(!ready||away)return;
-    away=true;state.lastSeen=Date.now();persist();
+    away=true;touchProgress(state,Date.now());persist();
   }
   function endAway(){
     if(!ready||!away||document.hidden)return;
     away=false;lastTick=performance.now();claim(Date.now());
   }
-  setInterval(()=>{if(ready&&!away&&!document.hidden){state.lastSeen=Date.now();persist();}},5000);
+  setInterval(()=>{if(ready&&!away&&!document.hidden){touchProgress(state,Date.now());persist();}},5000);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)beginAway();else endAway();});
   window.addEventListener('pagehide',beginAway);
   window.addEventListener('pageshow',endAway);

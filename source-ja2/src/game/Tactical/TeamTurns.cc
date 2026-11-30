@@ -211,8 +211,11 @@ void WebAutoPlayTick()
 			if (!target) target = s;
 			if (s->uiStatusFlags & SOLDIER_UNDERAICONTROL) { target = s; break; }
 		}
-		if (target && (target != previousTarget || target->sGridNo != previousGrid))
-			SlideTo(target, FALSE);
+		if (target && target->sGridNo != NOWHERE)
+		{
+			if (target != previousTarget && WebAutoCenter()) LocateSoldier(target, 10);
+			else if (target != previousTarget || target->sGridNo != previousGrid) SlideTo(target, FALSE);
+		}
 		previousTarget = target;
 		previousGrid = target ? target->sGridNo : NOWHERE;
 	}
@@ -220,6 +223,19 @@ void WebAutoPlayTick()
 	{
 		previousTarget = nullptr;
 		previousGrid = NOWHERE;
+	}
+	// Disable automation before scheduling another merc; active AI still yields at its normal turn boundary.
+	if (WebAutoPlay() && gTacticalStatus.ubCurrentTeam == OUR_TEAM)
+	{
+		FOR_EACH_IN_TEAM(s, OUR_TEAM)
+		{
+			if (s->bActive && s->bInSector && s->bLife > 0 && s->bLifeMax > 0 &&
+				!(s->uiStatusFlags & SOLDIER_VEHICLE) && int(s->bLife) * 100 <= int(s->bLifeMax) * 35)
+			{
+				WebAutoCombatWounded();
+				break;
+			}
+		}
 	}
 	if (!WebAutoPlay() || gTacticalStatus.ubCurrentTeam != OUR_TEAM ||
 		gTacticalStatus.ubAttackBusyCount || gTacticalStatus.bBoxingState != NOT_BOXING ||

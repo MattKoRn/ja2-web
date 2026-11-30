@@ -41,4 +41,32 @@ const cappedDrops=distributeDrops(capped,10000n,()=>0);
 assert.equal(cappedDrops.reduce((a,n)=>a+n,0n),10000n);
 assert(cappedDrops.slice(20,25).every(n=>n===0n));
 assert(weightedEffects(capped).every(Number.isFinite));
+// Clock rollback must never earn the same interval twice.
+const clock=freshProgress(600000);clock.offlineRemainder=0;
+assert.equal(offlineClaim(clock,1000),null);
+assert.equal(clock.lastSeen,600000);
+const clockReload=loadProgress(JSON.stringify(clock),1000);
+assert.equal(clockReload.lastSeen,600000);
+assert.equal(offlineClaim(clockReload,600000),null);
+assert.equal(offlineClaim(clockReload,1200000).reduce((a,n)=>a+n,0n),1n);
+// Short rewardless absences do not interrupt play, but their time is retained.
+const brief=freshProgress(0);brief.offlineRemainder=0;
+assert.equal(offlineClaim(brief,59000),null);
+assert.equal(brief.offlineRemainder,59000);
+assert.equal(brief.pending,null);
+assert.equal(offlineClaim(brief,119000).reduce((a,n)=>a+n,0n),0n);
+assert.equal(brief.pending.ms,60000);
+// Rapid kills with no elapsed combat time cannot roll free upgrades.
+assert.equal(combatDropRoll(brief,()=>0),false);
+brief.combatRemainder=6000;
+assert.equal(combatDropRoll(brief,()=>0),true);
+assert.equal(combatDropRoll(brief,()=>0),false);
+// Optional settings migrate without altering old saves.
+assert.equal(restored.woundStop,false);
+assert.equal(restored.center,false);
+const settings=loadProgress(JSON.stringify({...restored,woundStop:true,center:true}),restored.lastSeen);
+assert.equal(settings.woundStop,true);
+assert.equal(settings.center,true);
+const huge=freshProgress(0);huge.levels=huge.levels.map(()=>('1'+'0'.repeat(400)));
+assert.deepEqual(weightedEffects(huge),[3000,750,60,60,15,60,60,60,60,60]);
 console.log('progression regression tests passed');
