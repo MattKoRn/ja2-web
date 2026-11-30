@@ -166,10 +166,9 @@ static void HandleSDLEvent(SDL_Event& event)
 
 #ifdef __EMSCRIPTEN__
 
-// Browser main-loop pump: the page drives this via a MessageChannel+RAF
-// scheduler (see play/pump.js). Each call drains pending SDL events and runs
-// one game cycle if the 144Hz deadline has passed; sleeping is impossible on
-// the browser main thread, so pacing is early-return instead of sleep_until.
+// Browser main-loop pump: play/index.html paces calls via RAF + MessageChannel
+// at up to 60Hz. Each call drains SDL events and runs one game cycle. Avoid a
+// second deadline here: vsync jitter would otherwise cause dropped frames.
 extern void UpdateJA2Clock();
 
 extern "C" EMSCRIPTEN_KEEPALIVE void ja2_pump_frame()
@@ -184,14 +183,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void ja2_pump_frame()
 
 	if (s_doGameCycles)
 	{
-		constexpr auto targetResolution = 1'000'000us / 144;
-		static std::chrono::steady_clock::time_point s_nextCycle{};
-		auto const now = std::chrono::steady_clock::now();
-		if (now >= s_nextCycle)
-		{
-			FPS::GameLoopPtr();
-			s_nextCycle = now + targetResolution;
-		}
+		FPS::GameLoopPtr();
 	}
 
 	// Tell the page which screen is active, so it can present the tactical
@@ -210,7 +202,7 @@ static void MainLoop()
 	// Init is complete: tell the page it may start pumping frames, then keep
 	// the runtime (and the heap-resident game state) alive after main()
 	// unwinds; the JS pump takes over from here.
-	EM_ASM({ if (Module.onGameReady) Module.onGameReady(); });
+	EM_ASM({ if (Module.onGameReady) Module.onGameReady($0); }, GCM->getGamePolicy()->target_fps);
 	emscripten_exit_with_live_runtime();
 }
 
