@@ -163,4 +163,10 @@ class H(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 socketserver.TCPServer.allow_reuse_address = True
-socketserver.ThreadingTCPServer((HOST, PORT), H).serve_forever()
+with socketserver.ThreadingTCPServer((HOST, PORT), H) as server:
+    if os.environ.get('JA2_OPEN_BROWSER') == '1':
+        import webbrowser
+        url = f'http://localhost:{server.server_address[1]}/'
+        print(f'JA2 Web: {url} (Ctrl+C to stop)', flush=True)
+        webbrowser.open(url)
+    server.serve_forever()
