@@ -6,6 +6,10 @@ port changes below.
 
 ## [Unreleased]
 
+- Progression: configurable auto-combat health threshold, optional automation-only friendly camera, and camera status in the F8 control.
+- Preview marginal upgrade effects and award accumulated combat time without losing whole ten-minute intervals at a kill.
+- Optional reward-only offline reports, exact offline elapsed-time arithmetic and invalid camera-target filtering.
+
 ## [1.0.4] - 2026-09-27
 
 A sweep for more bugs of the same kinds as #5, #6 and #8.

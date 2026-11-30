@@ -31,6 +31,14 @@ inline bool WebAutoCenter()
 	return false;
 #endif
 }
+inline int WebAutoStopThreshold()
+{
+#ifdef __EMSCRIPTEN__
+	return EM_ASM_INT({ return window.__ja2AutoStopThreshold ? window.__ja2AutoStopThreshold() : 0; });
+#else
+	return 0;
+#endif
+}
 inline void WebAutoCombatWounded()
 {
 #ifdef __EMSCRIPTEN__

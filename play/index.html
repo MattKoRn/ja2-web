@@ -279,8 +279,8 @@
   <section class="up-panel" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
     <header><h2 id="upgrade-title">Campaign Upgrades</h2><button id="upgrade-close" type="button">Close [F8]</button></header>
     <p id="upgrade-summary"></p><p id="upgrade-warning" role="alert"></p>
-    <div class="up-controls"><label><input id="upgrade-auto" type="checkbox"> Auto-combat</label><label><input id="upgrade-camera" type="checkbox"> Friendly auto-camera</label><label><input id="upgrade-wound-stop" type="checkbox"> Stop auto-combat at low health</label><label><input id="upgrade-center" type="checkbox"> Center each new active merc</label></div>
-    <p>Auto-combat takes over player turns. Switching it off returns control after the current merc finishes, or after an active interrupt. Optional safety stop disables automation when a living, non-vehicle merc is at or below 35% health.</p><p id="upgrade-next"></p>
+    <div class="up-controls"><label><input id="upgrade-auto" type="checkbox"> Auto-combat</label><label><input id="upgrade-camera" type="checkbox"> Friendly auto-camera</label><label><input id="upgrade-wound-stop" type="checkbox"> Stop auto-combat at low health</label><label>Health threshold <select id="upgrade-health-threshold"><option value="20">20%</option><option value="35">35%</option><option value="50">50%</option><option value="65">65%</option></select></label><label><input id="upgrade-center" type="checkbox"> Center each new active merc</label><label><input id="upgrade-camera-auto-only" type="checkbox"> Camera only during auto-combat</label><label><input id="upgrade-reward-only" type="checkbox"> Only show offline reports with rewards</label></div>
+    <p>Auto-combat takes over player turns. Switching it off returns control after the current merc finishes, or after an active interrupt. Optional safety stop disables automation when a living, non-vehicle merc is at or below the selected health threshold. Camera-only-during-auto mode preserves vanilla camera behavior when auto-combat is off.</p><p id="upgrade-next"></p>
     <nav id="upgrade-tabs" aria-label="Upgrade tabs"></nav><nav id="upgrade-subtabs" aria-label="Upgrade subtabs"></nav>
     <p id="upgrade-effect"></p><div id="upgrade-list"></div>
     <p>Levels persist across new campaigns. Upgrades drop from hostile kills and time away. Mobility is capped; combat effects are bounded by engine limits.</p>
@@ -323,7 +323,7 @@ function formatAway(ms){
   return days+'d '+hours+'h '+minutes+'m '+s+'s';
 }
 function freshProgress(now){
-  return {levels:upgradeCatalog.map(()=> '0'),lastSeen:now,auto:true,camera:true,woundStop:false,center:false,
+  return {levels:upgradeCatalog.map(()=> '0'),lastSeen:now,auto:true,camera:true,woundStop:false,center:false,healthThreshold:35,cameraAutoOnly:false,rewardOnly:false,
     offlineRemainder:Math.floor(Math.random()*DROP_MS),combatRemainder:0,pending:null,log:[]};
 }
 function loadProgress(raw,now){
@@ -341,7 +341,9 @@ function loadProgress(raw,now){
     if(Number.isFinite(x.combatRemainder)&&x.combatRemainder>=0)base.combatRemainder=Math.min(Number.MAX_SAFE_INTEGER,x.combatRemainder);
     base.auto=x.auto!==false;base.camera=x.camera!==false;
     base.woundStop=x.woundStop===true;base.center=x.center===true;
-    if(x.pending&&Number.isFinite(x.pending.ms)&&x.pending.ms>=0&&Array.isArray(x.pending.counts)&&x.pending.counts.length===50&&x.pending.counts.every(n=>typeof n==='string'&&/^\d+$/.test(n)))base.pending=x.pending;
+    if([20,35,50,65].includes(x.healthThreshold))base.healthThreshold=x.healthThreshold;
+    base.cameraAutoOnly=x.cameraAutoOnly===true;base.rewardOnly=x.rewardOnly===true;
+    if(x.pending&&Number.isSafeInteger(x.pending.ms)&&x.pending.ms>=0&&Array.isArray(x.pending.counts)&&x.pending.counts.length===50&&x.pending.counts.every(n=>typeof n==='string'&&/^\d+$/.test(n)))base.pending=x.pending;
     if(Array.isArray(x.log))base.log=x.log.filter(s=>typeof s==='string').slice(-30);
   }catch(e){}
   return base;
@@ -385,22 +387,27 @@ function offlineClaim(state,now){
   if(!Number.isSafeInteger(now)||now<=state.lastSeen)return null;
   const elapsed=now-state.lastSeen;
   touchProgress(state,now);
-  const total=elapsed+state.offlineRemainder;
-  const count=Math.floor(total/DROP_MS);
-  state.offlineRemainder=total%DROP_MS;
+  const total=BigInt(elapsed)+BigInt(state.offlineRemainder);
+  const count=total/BigInt(DROP_MS);
+  state.offlineRemainder=Number(total%BigInt(DROP_MS));
   // Preserve partial time without a modal for a short, rewardless absence.
-  if(elapsed<60000&&!count&&!state.pending)return null;
-  const counts=distributeDrops(state,BigInt(count));
+  if(!count&&!state.pending&&(state.rewardOnly||elapsed<60000))return null;
+  const counts=distributeDrops(state,count);
   const old=state.pending;
-  state.pending={ms:elapsed+(old?old.ms:0),counts:counts.map((n,i)=>(n+(old?BigInt(old.counts[i]):0n)).toString())};
+  state.pending={ms:Math.min(Number.MAX_SAFE_INTEGER,elapsed+(old?old.ms:0)),counts:counts.map((n,i)=>(n+(old?BigInt(old.counts[i]):0n)).toString())};
   return counts;
 }
-function combatDropRoll(state,rng=Math.random){
-  // Only actual active combat time contributes; rapid kills cannot mint extra time.
+function combatDropCount(state,rng=Math.random){
+  // Every full interval earns a level at the next hostile kill. Roll once
+  // for the fractional interval, preserving the expected reward rate.
   const elapsed=Math.max(0,state.combatRemainder);
   state.combatRemainder=0;
-  return rng() < -Math.expm1(-elapsed/DROP_MS);
+  const whole=Math.floor(elapsed/DROP_MS);
+  const fraction=(elapsed%DROP_MS)/DROP_MS;
+  return BigInt(whole)+(fraction>0&&rng()<fraction?1n:0n);
 }
+function autoCameraEnabled(state){return state.camera&&(!state.cameraAutoOnly||state.auto);}
+function autoStopThreshold(state){return state.auto&&state.woundStop?state.healthThreshold:0;}
 function weightedEffects(state){
   const groups=Array(10).fill(0n);
   upgradeCatalog.forEach((u,i)=>groups[u.group]+=BigInt(state.levels[i])*BigInt(u.weight));
@@ -411,11 +418,18 @@ function weightedEffects(state){
     return Math.min(EFFECT_CAPS[i],Math.floor(x*(i===0?120:i===1?45:4)));
   });
 }
+function nextUpgradeEffect(state,i){
+  const u=upgradeCatalog[i], current=BigInt(state.levels[i]);
+  if(u.cap!==null&&current>=u.cap)return null;
+  const next={...state,levels:[...state.levels]};
+  next.levels[i]=(current+1n).toString();
+  return weightedEffects(next)[u.group];
+}
 /* WEB_PROGRESSION_CORE_END */
 (function(){
   const $=id=>document.getElementById(id);
   let state,ready=false,modal='',storageOK=true,tab='Combat',sub='Firepower';
-  let effects=Array(10).fill(0),lastTick=performance.now(),away=false;
+  let effects=Array(10).fill(0),lastTick=performance.now(),away=false,wasCombat=false;
   const labels=['Damage bonus','Damage resistance','Marksmanship','Dexterity','Agility','Strength','Wisdom','Leadership','Medical','Mechanical / explosives'];
   function persist(){
     try{localStorage.setItem(SAVE_KEY,JSON.stringify(state));storageOK=true;$('upgrade-warning').textContent='';}
@@ -423,12 +437,17 @@ function weightedEffects(state){
   }
   function refreshEffects(){effects=weightedEffects(state);}
   function renderStatus(){
-    $('upgrade-open').textContent='Upgrades [F8] · Auto '+(state.auto?'ON':'OFF');
+    $('upgrade-open').textContent='Upgrades [F8] · Auto '+(state.auto?'ON':'OFF')+' · Cam '+(autoCameraEnabled(state)?'ON':'OFF');
     $('upgrade-auto').checked=state.auto;
     $('upgrade-camera').checked=state.camera;
     $('upgrade-wound-stop').checked=state.woundStop;
     $('upgrade-center').checked=state.center;
     $('upgrade-center').disabled=!state.camera;
+    $('upgrade-camera-auto-only').checked=state.cameraAutoOnly;
+    $('upgrade-camera-auto-only').disabled=!state.camera;
+    $('upgrade-health-threshold').value=String(state.healthThreshold);
+    $('upgrade-health-threshold').disabled=!state.woundStop;
+    $('upgrade-reward-only').checked=state.rewardOnly;
     $('upgrade-next').textContent='Next offline level after '+formatAway(DROP_MS-state.offlineRemainder)+' away. Active combat time toward drop rolls: '+formatAway(state.combatRemainder)+'.';
   }
   function chat(message){
@@ -441,7 +460,7 @@ function weightedEffects(state){
   }
   function show(kind){
     modal=kind;
-    lastTick=performance.now();
+    lastTick=performance.now();wasCombat=false;
     $('upgrades-overlay').hidden=kind!=='upgrades';
     $('offline-overlay').hidden=kind!=='offline';
     $('canvas').blur();
@@ -467,7 +486,10 @@ function weightedEffects(state){
       const row=document.createElement('div');row.className='up-row';
       const name=document.createElement('strong');name.textContent=u.name;
       const level=document.createElement('span');level.textContent='Lv '+formatUpgradeNumber(state.levels[i])+(u.cap!==null?' / '+u.cap:' / ∞');
-      const desc=document.createElement('small');desc.textContent=labels[u.group]+' • potency '+u.weight+' per level';
+      const desc=document.createElement('small');
+      const next=nextUpgradeEffect(state,i), delta=next===null?0:next-effects[u.group];
+      const change=u.group<2?(delta/10).toFixed(1)+'%':delta+' points';
+      desc.textContent=labels[u.group]+' • potency '+u.weight+' • '+(next===null?'Level cap reached':effects[u.group]===EFFECT_CAPS[u.group]?'Effective cap reached':delta?'Next level: +'+change:'Next level: no immediate gain (diminishing returns)');
       row.append(name,level,desc);$('upgrade-list').append(row);
     });
     const group=upgradeCatalog.find(u=>u.tab===tab&&u.sub===sub).group;
@@ -511,8 +533,9 @@ function weightedEffects(state){
   };
   window.__ja2ProgressPaused=()=>ready&&(!!modal||away||document.hidden);
   window.__ja2AutoPlay=()=>ready&&state.auto;
-  window.__ja2AutoCamera=()=>ready&&state.camera;
-  window.__ja2AutoCenter=()=>ready&&state.camera&&state.center;
+  window.__ja2AutoCamera=()=>ready&&autoCameraEnabled(state);
+  window.__ja2AutoCenter=()=>ready&&autoCameraEnabled(state)&&state.center;
+  window.__ja2AutoStopThreshold=()=>ready?autoStopThreshold(state):0;
   window.__ja2AutoCombatWounded=()=>{
     if(!ready||!state.auto||!state.woundStop)return;
     state.auto=false;touchProgress(state,Date.now());persist();renderStatus();
@@ -521,25 +544,35 @@ function weightedEffects(state){
   window.__ja2UpgradeEffect=i=>effects[i]||0;
   window.__ja2ProgressTick=inCombat=>{
     const now=performance.now(),dt=Math.max(0,Math.min(1000,now-lastTick));lastTick=now;
-    if(ready&&!away&&!document.hidden&&!modal&&inCombat)state.combatRemainder=Math.min(Number.MAX_SAFE_INTEGER,state.combatRemainder+dt);
+    const active=ready&&!away&&!document.hidden&&!modal&&!!inCombat;
+    if(active&&wasCombat)state.combatRemainder=Math.min(Number.MAX_SAFE_INTEGER,state.combatRemainder+dt);
+    wasCombat=active;
   };
   window.__ja2UpgradeKill=function(){
     if(!ready||away||document.hidden||modal)return 0;
-    const rolled=combatDropRoll(state);
+    const earned=combatDropCount(state);
     touchProgress(state,Date.now());
-    if(!rolled){persist();return 0;}
-    const counts=distributeDrops(state,1n);
-    const i=counts.findIndex(n=>n>0n);
-    if(i<0){persist();return 0;}
-    refreshEffects();chat('Upgrade dropped: '+upgradeCatalog[i].name+' • Lv '+formatUpgradeNumber(state.levels[i]));
+    if(!earned){persist();return 0;}
+    const counts=distributeDrops(state,earned);
+    const awarded=counts.reduce((a,n)=>a+n,0n);
+    if(!awarded){persist();return 0;}
+    refreshEffects();
+    if(awarded===1n){
+      const i=counts.findIndex(n=>n>0n);
+      chat('Upgrade dropped: '+upgradeCatalog[i].name+' • Lv '+formatUpgradeNumber(state.levels[i]));
+    }else{
+      for(let i=0;i<counts.length;i++)if(counts[i])chat('Combat upgrade: '+upgradeCatalog[i].name+' +'+formatUpgradeNumber(counts[i]));
+      chat('Combat reward: '+formatUpgradeNumber(awarded)+' upgrade levels earned.');
+    }
     touchProgress(state,Date.now());persist();return 1;
   };
   $('upgrade-open').onclick=toggle;
   $('upgrade-close').onclick=()=>show('');
   $('offline-close').onclick=()=>{state.pending=null;touchProgress(state,Date.now());persist();show('');};
-  for(const [id,key] of [['upgrade-auto','auto'],['upgrade-camera','camera'],['upgrade-wound-stop','woundStop'],['upgrade-center','center']]){
+  for(const [id,key] of [['upgrade-auto','auto'],['upgrade-camera','camera'],['upgrade-wound-stop','woundStop'],['upgrade-center','center'],['upgrade-camera-auto-only','cameraAutoOnly'],['upgrade-reward-only','rewardOnly']]){
     $(id).onchange=e=>{state[key]=e.target.checked;persist();renderStatus();};
   }
+  $('upgrade-health-threshold').onchange=e=>{const n=Number(e.target.value);if([20,35,50,65].includes(n)){state.healthThreshold=n;persist();renderStatus();}};
   // Capture the hotkey before SDL's keyboard listeners; the offline popup can
   // only be dismissed by its explicit button.
   window.addEventListener('keydown',e=>{
@@ -547,7 +580,7 @@ function weightedEffects(state){
     if(modal&&e.code==='Escape'){e.preventDefault();e.stopImmediatePropagation();if(modal==='upgrades')show('');return;}
     if(modal&&e.code==='Tab'){
       const panel=$(modal==='offline'?'offline-overlay':'upgrades-overlay');
-      const focusable=[...panel.querySelectorAll('button:not([disabled]),input:not([disabled])')];
+      const focusable=[...panel.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled])')];
       const first=focusable[0],last=focusable[focusable.length-1];
       if(!panel.contains(document.activeElement)||(e.shiftKey?document.activeElement===first:document.activeElement===last)){
         e.preventDefault();(e.shiftKey?last:first)?.focus();
@@ -570,11 +603,11 @@ function weightedEffects(state){
   // pageshow also covers the browser's back/forward cache.
   function beginAway(){
     if(!ready||away)return;
-    away=true;touchProgress(state,Date.now());persist();
+    away=true;wasCombat=false;touchProgress(state,Date.now());persist();
   }
   function endAway(){
     if(!ready||!away||document.hidden)return;
-    away=false;lastTick=performance.now();claim(Date.now());
+    away=false;wasCombat=false;lastTick=performance.now();claim(Date.now());
   }
   setInterval(()=>{if(ready&&!away&&!document.hidden){touchProgress(state,Date.now());persist();}},5000);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)beginAway();else endAway();});

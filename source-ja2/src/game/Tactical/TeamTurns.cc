@@ -204,10 +204,10 @@ void WebAutoPlayTick()
 	else if (gTacticalStatus.ubCurrentTeam == OUR_TEAM)
 	{
 		SOLDIERTYPE* target = GetSelectedMan();
-		if (target && (!target->bInSector || target->bLife < OKLIFE || target->bTeam != OUR_TEAM)) target = nullptr;
+		if (target && (!target->bActive || !target->bInSector || target->bLife < OKLIFE || target->bTeam != OUR_TEAM || target->sGridNo == NOWHERE)) target = nullptr;
 		FOR_EACH_IN_TEAM(s, OUR_TEAM)
 		{
-			if (!s->bInSector || s->bLife < OKLIFE) continue;
+			if (!s->bActive || !s->bInSector || s->bLife < OKLIFE || s->sGridNo == NOWHERE) continue;
 			if (!target) target = s;
 			if (s->uiStatusFlags & SOLDIER_UNDERAICONTROL) { target = s; break; }
 		}
@@ -225,12 +225,13 @@ void WebAutoPlayTick()
 		previousGrid = NOWHERE;
 	}
 	// Disable automation before scheduling another merc; active AI still yields at its normal turn boundary.
-	if (WebAutoPlay() && gTacticalStatus.ubCurrentTeam == OUR_TEAM)
+	const int healthThreshold = WebAutoStopThreshold();
+	if (healthThreshold > 0 && gTacticalStatus.ubCurrentTeam == OUR_TEAM)
 	{
 		FOR_EACH_IN_TEAM(s, OUR_TEAM)
 		{
 			if (s->bActive && s->bInSector && s->bLife > 0 && s->bLifeMax > 0 &&
-				!(s->uiStatusFlags & SOLDIER_VEHICLE) && int(s->bLife) * 100 <= int(s->bLifeMax) * 35)
+				!(s->uiStatusFlags & SOLDIER_VEHICLE) && int(s->bLife) * 100 <= int(s->bLifeMax) * healthThreshold)
 			{
 				WebAutoCombatWounded();
 				break;
