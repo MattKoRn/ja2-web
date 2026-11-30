@@ -12,12 +12,17 @@
 # ---- builder ---------------------------------------------------------------------------------
 FROM ja2-builder:1 AS builder
 WORKDIR /build
+# env.sh uses Bash-specific BASH_SOURCE; do not source it with Docker's default /bin/sh.
+SHELL ["/bin/bash", "-c"]
 
 # Engine source + build recipe. env.sh derives JA2WEB_ROOT=/build; configure-ja2.sh runs emcmake
 # cmake -S source-ja2 -B build-wasm; the link preloads fsroot@/game (the 42 MB tracked engine data).
 COPY source-ja2 /build/source-ja2
 COPY fsroot     /build/fsroot
 COPY wasm-build /build/wasm-build
+# Windows checkouts can contain CRLF even when Git stores LF. Normalize shell
+# scripts before executing or sourcing them (CRLF breaks backslash continuations).
+RUN find wasm-build -type f -name '*.sh' -exec sed -i 's/\r$//' {} +
 # NOTE: the static play/*.html are copied in the RUNTIME stage (from context), NOT here - editing
 # them must not invalidate this compile layer and trigger a full recompile.
 
@@ -82,6 +87,8 @@ COPY --from=builder /build/play/ja2.data.gz /usr/share/nginx/html/
 # stamp that hash into index.html, so Cloudflare can never serve a mismatched mix of two builds (the
 # "null function" crash). Alpine busybox has sh/sed/sha256sum. index.html stays no-cache, always current.
 COPY wasm-build/version-engine.sh /tmp/version-engine.sh
-RUN NAME=ja2 PLAY=/usr/share/nginx/html sh /tmp/version-engine.sh && rm /tmp/version-engine.sh
+RUN sed -i 's/\r$//' /tmp/version-engine.sh \
+ && NAME=ja2 PLAY=/usr/share/nginx/html sh /tmp/version-engine.sh \
+ && rm /tmp/version-engine.sh
 
 EXPOSE 80
